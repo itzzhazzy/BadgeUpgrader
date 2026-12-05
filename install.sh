@@ -1,15 +1,15 @@
 #!/usr/bin/env sh
 set -eu
 
-OWNER="${BADGEMASTER_OWNER:-itzzhazzy}"
-REPO="BadgeMaster"
-TAG="${BADGEMASTER_TAG:-}"
+OWNER="${BADGEUPGRADER_OWNER:-itzzhazzy}"
+REPO="BadgeUpgrader"
+TAG="${BADGEUPGRADER_TAG:-}"
 DIR="${HOME}/.local/bin"
-BIN="badgemaster-linux-x86_64"
-TARGET="${DIR}/badgemaster"
+BIN="badgeupgrader-linux-x86_64"
+TARGET="${DIR}/badgeupgrader"
 
 if [ -z "$TAG" ]; then
-  TAG="$(curl -fsSL -H 'User-Agent: BadgeMaster-installer' "https://api.github.com/repos/${OWNER}/${REPO}/releases/latest" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+  TAG="$(curl -fsSL -H 'User-Agent: BadgeUpgrader-installer' "https://api.github.com/repos/${OWNER}/${REPO}/releases/latest" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 fi
 [ -n "$TAG" ] || { echo "Failed to resolve latest release tag" >&2; exit 1; }
 
@@ -24,7 +24,7 @@ EXPECTED="$(awk -v f="$BIN" '$2 == f || $2 == "*" f { print tolower($1); exit }'
 if [ -x "$TARGET" ]; then
   CURRENT="$(sha256sum "$TARGET" | awk '{ print tolower($1) }')"
   if [ "$CURRENT" = "$EXPECTED" ]; then
-    echo "BadgeMaster ${TAG} is already installed and up to date."
+    echo "BadgeUpgrader ${TAG} is already installed and up to date."
     exec "$TARGET"
   fi
 fi

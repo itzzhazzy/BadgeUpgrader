@@ -1,21 +1,21 @@
-$Owner = if ($env:BADGEMASTER_OWNER) { $env:BADGEMASTER_OWNER } else { "itzzhazzy" }
-$Repo  = "BadgeMaster"
-$Tag   = $env:BADGEMASTER_TAG
-$Dir   = Join-Path $env:LOCALAPPDATA "BadgeMaster"
-$Bin   = "badgemaster-windows-x86_64.exe"
-$Exe   = Join-Path $Dir "badgemaster.exe"
+$Owner = if ($env:BADGEUPGRADER_OWNER) { $env:BADGEUPGRADER_OWNER } else { "itzzhazzy" }
+$Repo  = "BadgeUpgrader"
+$Tag   = $env:BADGEUPGRADER_TAG
+$Dir   = Join-Path $env:LOCALAPPDATA "BadgeUpgrader"
+$Bin   = "badgeupgrader-windows-x86_64.exe"
+$Exe   = Join-Path $Dir "badgeupgrader.exe"
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $ProgressPreference = "SilentlyContinue"
 
 if (-not $Tag) {
-    $rel = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$Owner/$Repo/releases/latest" -Headers @{ "User-Agent" = "BadgeMaster-installer" }
+    $rel = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$Owner/$Repo/releases/latest" -Headers @{ "User-Agent" = "BadgeUpgrader-installer" }
     $Tag = $rel.tag_name
 }
 if ($Tag -notmatch '^[A-Za-z0-9._-]+$') { throw "Invalid release tag '$Tag'" }
 
 $Base = "https://github.com/$Owner/$Repo/releases/download/$Tag"
-$tmpSums = Join-Path ([IO.Path]::GetTempPath()) ("badgemaster-sums-" + [Guid]::NewGuid().ToString("N"))
+$tmpSums = Join-Path ([IO.Path]::GetTempPath()) ("badgeupgrader-sums-" + [Guid]::NewGuid().ToString("N"))
 $tmpExe  = "$Exe.download"
 
 try {
@@ -32,14 +32,14 @@ try {
     if (Test-Path $Exe) {
         $current = (Get-FileHash -Algorithm SHA256 -Path $Exe).Hash.ToLower()
         if ($current -eq $expected) {
-            Write-Host "BadgeMaster $Tag is already installed and up to date." -ForegroundColor Green
+            Write-Host "BadgeUpgrader $Tag is already installed and up to date." -ForegroundColor Green
             Start-Process -FilePath $Exe -WorkingDirectory $Dir
             return
         }
     }
 
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-    Write-Host "Downloading BadgeMaster $Tag..." -ForegroundColor Yellow
+    Write-Host "Downloading BadgeUpgrader $Tag..." -ForegroundColor Yellow
     Invoke-WebRequest -UseBasicParsing -Uri "$Base/$Bin" -OutFile $tmpExe
     $actual = (Get-FileHash -Algorithm SHA256 -Path $tmpExe).Hash.ToLower()
     if ($actual -ne $expected) { throw "Checksum mismatch (expected $expected, got $actual)" }

@@ -1,5 +1,5 @@
 [package]
-name = "badgemaster-core"
+name = "badgeupgrader-core"
 version = "1.0.0"
 edition = "2024"
 

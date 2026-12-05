@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 
 pub const DPAPI_TAG: &str = "dpapi1:";
 pub const KEYRING_TAG: &str = "keyring:";
-const SERVICE: &str = "badgemaster";
+const SERVICE: &str = "badgeupgrader";
 
 static SCOPE: OnceLock<String> = OnceLock::new();
 static RESTRICTED: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
@@ -60,7 +60,7 @@ fn dpapi_crypt(encrypt: bool, data: &[u8], name: &str) -> Option<Vec<u8>> {
     use windows::core::PCWSTR;
 
     let mut in_buf = data.to_vec();
-    let mut ent_buf = format!("BadgeMaster:{name}").into_bytes();
+    let mut ent_buf = format!("BadgeUpgrader:{name}").into_bytes();
 
     let in_blob = CRYPT_INTEGER_BLOB {
         cbData: in_buf.len() as u32,
@@ -74,7 +74,7 @@ fn dpapi_crypt(encrypt: bool, data: &[u8], name: &str) -> Option<Vec<u8>> {
 
     unsafe {
         let ok = if encrypt {
-            let desc: Vec<u16> = "BadgeMaster\0".encode_utf16().collect();
+            let desc: Vec<u16> = "BadgeUpgrader\0".encode_utf16().collect();
             CryptProtectData(
                 &in_blob,
                 PCWSTR(desc.as_ptr()),
@@ -135,7 +135,7 @@ pub fn protect(name: &str, value: &str) -> String {
         return value.to_string();
     }
     if keyring_tool_present() {
-        let label = format!("BadgeMaster {name}");
+        let label = format!("BadgeUpgrader {name}");
         let item = item_name(name);
         if secret_tool(
             &["store", "--label", &label, "service", SERVICE, "name", &item],

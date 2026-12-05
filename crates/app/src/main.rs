@@ -1,7 +1,7 @@
 mod themes;
 mod tui;
 
-use badgemaster_core::{
+use badgeupgrader_core::{
     auto_install,
     discord::{
         self, DISPATCH_BATCH_LIMIT, NETWORK_COOLDOWN_MS, RuntimeClientContext,
@@ -112,7 +112,7 @@ async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountSession
     for _attempt in 0..2 {
         if token.is_empty() {
             let intro = vec![
-                "BadgeMaster requires GitHub verification before setup:".to_string(),
+                "BadgeUpgrader requires GitHub verification before setup:".to_string(),
                 format!("1. Star:   https://github.com/{}", github::STAR_REPO),
                 format!("2. Follow: https://github.com/{}", github::FOLLOW_USER),
                 String::new(),
@@ -147,7 +147,7 @@ async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountSession
             }
 
             tui::draw_header(p, "GitHub Device Login");
-            tui::panel(p, "Authorize BadgeMaster", &info_lines);
+            tui::panel(p, "Authorize BadgeUpgrader", &info_lines);
             println!();
             tui::info(p, "github", "waiting for you to approve in the browser...");
 
@@ -191,7 +191,7 @@ async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountSession
                 p,
                 "star",
                 &format!(
-                    "you have not starred {}. Star https://github.com/{} and run BadgeMaster again.",
+                    "you have not starred {}. Star https://github.com/{} and run BadgeUpgrader again.",
                     github::STAR_REPO,
                     github::STAR_REPO
                 ),
@@ -215,7 +215,7 @@ async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountSession
                 p,
                 "follow",
                 &format!(
-                    "you are not following {}. Follow https://github.com/{} and run BadgeMaster again.",
+                    "you are not following {}. Follow https://github.com/{} and run BadgeUpgrader again.",
                     github::FOLLOW_USER,
                     github::FOLLOW_USER
                 ),
