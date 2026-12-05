@@ -308,7 +308,7 @@ impl LogBox {
     pub fn render(&self) {
         let (cols, rows) = term_size();
         let banner_lines = if cols >= BANNER_W + 2 { 6 } else { 1 };
-        let vis_rows = rows.saturating_sub(banner_lines + 7).clamp(5, 24);
+        let vis_rows = rows.saturating_sub(banner_lines + 10).clamp(5, 22);
         let box_h = vis_rows + 2;
         let top_pad = rows.saturating_sub(banner_lines + 3 + box_h + 2) / 2;
         draw_banner_at(self.p, &self.subtitle, cols, top_pad);
