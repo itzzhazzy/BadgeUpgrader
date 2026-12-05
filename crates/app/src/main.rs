@@ -2,7 +2,6 @@ mod themes;
 mod tui;
 
 use badgeupgrader_core::{
-    auto_install,
     discord::{
         self, DISPATCH_BATCH_LIMIT, NETWORK_COOLDOWN_MS, RuntimeClientContext,
         TelemetryEventFabricator,
@@ -80,7 +79,7 @@ async fn main() {
         match choice {
             Some(0) => menu_gametime(&client, &mut state, p).await,
             Some(1) => menu_variety(&client, &mut state, p).await,
-            Some(2) => menu_streamer(&mut state, p).await,
+            Some(2) => menu_streamer(&client, &mut state, p).await,
             Some(3) => menu_watcher(&mut state, p).await,
             Some(4) => menu_hypesquad(&client, &state, p).await,
             Some(5) => menu_profile(&client, &state, p).await,
@@ -432,7 +431,7 @@ async fn menu_variety(client: &reqwest::Client, state: &mut AccountSessionState,
     tui::pause(p, "go back");
 }
 
-async fn menu_streamer(state: &mut AccountSessionState, p: Palette) {
+async fn menu_streamer(client: &reqwest::Client, state: &mut AccountSessionState, p: Palette) {
     tui::draw_header(p, "Go Live Streamer");
     let stats = StreamerStats::load();
     let total_hrs = state.total_stream_hours_claimed.max(stats.hours);
@@ -446,7 +445,7 @@ async fn menu_streamer(state: &mut AccountSessionState, p: Palette) {
         &[
             format!("Current: Tier {lvl} ({name})"),
             format!("Progress: {next_str}"),
-            format!("ffmpeg: {}", if auto_install::ffmpeg_available() { "ready" } else { "not found (optional)" }),
+            format!("Watcher alt: {}", if state.watcher_token.is_empty() { "not set" } else { "saved" }),
         ],
     );
     println!();
@@ -458,7 +457,24 @@ async fn menu_streamer(state: &mut AccountSessionState, p: Palette) {
     let ch_in = if ch_raw.is_empty() { state.last_channel_id.clone() } else { ch_raw };
     let parsed = streamer::parse_voice_channel_ref(&ch_in);
     let channel = if parsed.is_empty() { ch_in } else { parsed };
-    let mins: u64 = tui::prompt_line(p, "Duration in minutes (0 = until Ctrl+C) [60]").parse().unwrap_or(60);
+    let mins: u64 = tui::prompt_line(p, "Duration in minutes (0 = until Esc/q) [60]").parse().unwrap_or(60);
+
+    let w_default = if state.watcher_token.is_empty() { "n" } else { "y" };
+    let w_prompt = if state.watcher_token.is_empty() {
+        "Run Watcher alt in this session too? [y/N]"
+    } else {
+        "Run saved Watcher alt in this session too? [Y/n]"
+    };
+    let w_ans = tui::prompt_line(p, w_prompt);
+    let use_watcher = if w_ans.is_empty() {
+        w_default == "y"
+    } else {
+        w_ans.trim().to_ascii_lowercase().starts_with('y')
+    };
+    if use_watcher && state.watcher_token.is_empty() {
+        let raw = tui::masked_input(p, "Watcher Alt Token (Enter to skip)");
+        state.watcher_token = discord::clean_token(&raw);
+    }
 
     state.last_guild_id = guild.clone();
     state.last_channel_id = channel.clone();
@@ -470,13 +486,39 @@ async fn menu_streamer(state: &mut AccountSessionState, p: Palette) {
         let _ = tokio::signal::ctrl_c().await;
         stop_sig.store(true, Ordering::Relaxed);
     });
+    let key_handle = tui::spawn_stop_listener(stop.clone());
 
-    let lb = Arc::new(Mutex::new(tui::LogBox::new(p, "Go Live Streamer", "Press Ctrl+C to stop cleanly", 10)));
+    let lb = Arc::new(Mutex::new(tui::LogBox::new(p, "Go Live Streamer", "Press Esc or q to stop and return", 10)));
+
+    let mut watcher_task = None;
+    if use_watcher && !state.watcher_token.is_empty() {
+        let ctx = RuntimeClientContext::initialize(client).await;
+        if let Ok((user, _)) = discord::fetch_user_profile_and_badges(client, &state.token, &ctx.encoded_properties).await {
+            let w_tok = state.watcher_token.clone();
+            let w_stop = stop.clone();
+            let w_lb = lb.clone();
+            let w_lb_err = lb.clone();
+            let w_guild = if guild.is_empty() { None } else { Some(guild.clone()) };
+            let w_chan = if channel.is_empty() { None } else { Some(channel.clone()) };
+            let w_lg = Arc::new(move |m: String| w_lb.lock().unwrap().push_info("watcher", &m));
+            watcher_task = Some(tokio::spawn(async move {
+                if let Err(e) = watcher::run_watcher(w_tok, user.id, w_guild, w_chan, w_stop, w_lg).await {
+                    w_lb_err.lock().unwrap().push_err("watcher", &e.to_string());
+                }
+            }));
+        }
+    }
+
     let lb_cb = lb.clone();
     let lg = Arc::new(move |m: String| lb_cb.lock().unwrap().push_info("stream", &m));
-    if let Err(e) = streamer::run_stream_session(state, guild, channel, mins, stop, lg).await {
+    if let Err(e) = streamer::run_stream_session(state, guild, channel, mins, stop.clone(), lg).await {
         lb.lock().unwrap().push_err("stream", &e.to_string());
     }
+    stop.store(true, Ordering::Relaxed);
+    if let Some(wt) = watcher_task {
+        let _ = wt.await;
+    }
+    let _ = key_handle.join();
     tui::pause(p, "go back");
 }
 
@@ -499,8 +541,9 @@ async fn menu_watcher(state: &mut AccountSessionState, p: Palette) {
         let _ = tokio::signal::ctrl_c().await;
         stop_sig.store(true, Ordering::Relaxed);
     });
+    let key_handle = tui::spawn_stop_listener(stop.clone());
 
-    let lb = Arc::new(Mutex::new(tui::LogBox::new(p, "Watcher (Alt + DAVE)", "Press Ctrl+C to stop cleanly", 10)));
+    let lb = Arc::new(Mutex::new(tui::LogBox::new(p, "Watcher (Alt + DAVE)", "Press Esc or q to stop and return", 10)));
     let lb_cb = lb.clone();
     let lg = Arc::new(move |m: String| lb_cb.lock().unwrap().push_info("watcher", &m));
     if let Err(e) = watcher::run_watcher(
@@ -508,13 +551,15 @@ async fn menu_watcher(state: &mut AccountSessionState, p: Palette) {
         target,
         if guild.is_empty() { None } else { Some(guild) },
         if channel.is_empty() { None } else { Some(channel) },
-        stop,
+        stop.clone(),
         lg,
     )
     .await
     {
         lb.lock().unwrap().push_err("watcher", &e.to_string());
     }
+    stop.store(true, Ordering::Relaxed);
+    let _ = key_handle.join();
     tui::pause(p, "go back");
 }
 
