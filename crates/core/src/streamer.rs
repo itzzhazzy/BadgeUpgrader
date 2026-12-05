@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::tungstenite::Message;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -158,7 +158,7 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
         }
 
         log(format!("Connecting Go Live gateway for {guild_id}/{channel_id}..."));
-        let (ws, _) = match connect_async(crate::watcher::GATEWAY_URL).await {
+        let (ws, _) = match crate::watcher::connect_unbounded_ws(crate::watcher::GATEWAY_URL).await {
             Ok(pair) => pair,
             Err(e) => {
                 log(format!("Gateway connect failed: {e}; retrying in 5s"));
