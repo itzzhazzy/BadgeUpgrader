@@ -204,6 +204,7 @@ pub async fn run_ffmpeg_h264_sender(
     let mut ts: u32 = 9000;
     let mut counter: u32 = 1;
     let mut sent_first = false;
+    let mut logged_enc_err = false;
 
     while !stop.load(Ordering::Relaxed) {
         let n = match stdout.read(&mut tmp).await {
@@ -221,7 +222,13 @@ pub async fn run_ffmpeg_h264_sender(
                     if ds.is_ready() {
                         match ds.encrypt(MediaType::VIDEO, Codec::H264, &frame) {
                             Ok(enc) => enc.into_owned(),
-                            Err(_) => continue,
+                            Err(e) => {
+                                if !logged_enc_err {
+                                    logged_enc_err = true;
+                                    log(format!("DAVE video encrypt error: {e:?}"));
+                                }
+                                continue;
+                            }
                         }
                     } else {
                         frame

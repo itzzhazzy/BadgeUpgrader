@@ -110,6 +110,7 @@ pub async fn connect_voice_ws(
     let mut udp_sock: Option<Arc<UdpSocket>> = None;
     let mut audio_ssrc: u32 = 0;
     let mut video_ssrc: u32 = 0;
+    let mut rtx_ssrc: u32 = 0;
     let mut video_started = false;
 
     while !stop.load(Ordering::Relaxed) {
@@ -249,6 +250,10 @@ pub async fn connect_voice_ws(
                                     .pointer("/d/streams/0/ssrc")
                                     .and_then(|x| x.as_u64())
                                     .unwrap_or(ssrc as u64 + 1) as u32;
+                                rtx_ssrc = v
+                                    .pointer("/d/streams/0/rtx_ssrc")
+                                    .and_then(|x| x.as_u64())
+                                    .unwrap_or(video_ssrc as u64 + 1) as u32;
                                 let ip = v.pointer("/d/ip").and_then(|x| x.as_str()).unwrap_or("");
                                 let port = v.pointer("/d/port").and_then(|x| x.as_u64()).unwrap_or(0) as u16;
                                 let modes: Vec<&str> = v
@@ -348,12 +353,12 @@ pub async fn connect_voice_ws(
                                             "d": {
                                                 "audio_ssrc": audio_ssrc,
                                                 "video_ssrc": video_ssrc,
-                                                "rtx_ssrc": video_ssrc + 1,
+                                                "rtx_ssrc": rtx_ssrc,
                                                 "streams": [{
                                                     "type": "video",
                                                     "rid": "100",
                                                     "ssrc": video_ssrc,
-                                                    "rtx_ssrc": video_ssrc + 1,
+                                                    "rtx_ssrc": rtx_ssrc,
                                                     "active": true,
                                                     "quality": 100,
                                                     "max_bitrate": 500000,
