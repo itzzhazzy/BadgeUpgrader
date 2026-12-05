@@ -141,13 +141,6 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
         }
     }
 
-    let (ws, _) = connect_async(crate::watcher::GATEWAY_URL).await?;
-    let (mut write, mut read) = ws.split();
-
-    let mut hb_timer = tokio::time::interval(Duration::from_secs(41));
-    let mut seq: Option<u64> = None;
-    let mut user_id = String::new();
-    let mut session_id = String::new();
     let started = Instant::now();
     let target_dur = if duration_minutes > 0 {
         Some(Duration::from_secs(duration_minutes * 60))
@@ -156,8 +149,6 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
     };
     let group_id: u64 = channel_id.parse().unwrap_or(0);
 
-    log(format!("Connecting Go Live gateway for {guild_id}/{channel_id}..."));
-
     while !stop.load(Ordering::Relaxed) {
         if let Some(limit) = target_dur {
             if started.elapsed() >= limit {
@@ -165,113 +156,178 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                 break;
             }
         }
-        tokio::select! {
-            _ = hb_timer.tick() => {
-                let hb = json!({ "op": 1, "d": seq });
-                if write.send(Message::Text(hb.to_string().into())).await.is_err() {
+
+        log(format!("Connecting Go Live gateway for {guild_id}/{channel_id}..."));
+        let (ws, _) = match connect_async(crate::watcher::GATEWAY_URL).await {
+            Ok(pair) => pair,
+            Err(e) => {
+                log(format!("Gateway connect failed: {e}; retrying in 5s"));
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                continue;
+            }
+        };
+        let (mut write, mut read) = ws.split();
+
+        let mut hb_timer = tokio::time::interval(Duration::from_secs(41));
+        let mut seq: Option<u64> = None;
+        let mut user_id = String::new();
+        let mut session_id = String::new();
+        let mut fatal = false;
+
+        while !stop.load(Ordering::Relaxed) {
+            if let Some(limit) = target_dur {
+                if started.elapsed() >= limit {
                     break;
                 }
             }
-            msg = read.next() => {
-                let Some(Ok(frame)) = msg else { break };
-                let text = match frame {
-                    Message::Text(t) => t.to_string(),
-                    Message::Close(_) => break,
-                    _ => continue,
-                };
-                let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
-                if let Some(s) = v.get("s").and_then(|x| x.as_u64()) {
-                    seq = Some(s);
+            tokio::select! {
+                _ = hb_timer.tick() => {
+                    let hb = json!({ "op": 1, "d": seq });
+                    if write.send(Message::Text(hb.to_string().into())).await.is_err() {
+                        break;
+                    }
                 }
-                let op = v.get("op").and_then(|x| x.as_u64()).unwrap_or(99);
-                if op == 10 {
-                    let ms = v.pointer("/d/heartbeat_interval").and_then(|x| x.as_u64()).unwrap_or(41250);
-                    hb_timer = tokio::time::interval(Duration::from_millis(ms));
-                    let ident = json!({
-                        "op": 2,
-                        "d": {
-                            "token": state.token,
-                            "capabilities": crate::watcher::CAPABILITIES,
-                            "properties": ctx.raw_properties,
-                            "presence": { "status": "online", "since": 0, "activities": [], "afk": false }
+                msg = read.next() => {
+                    let frame = match msg {
+                        Some(Ok(f)) => f,
+                        Some(Err(e)) => {
+                            log(format!("Gateway read error: {e}"));
+                            break;
                         }
-                    });
-                    let _ = write.send(Message::Text(ident.to_string().into())).await;
-                } else if op == 0 {
-                    let t = v.get("t").and_then(|x| x.as_str()).unwrap_or("");
-                    let d = &v["d"];
-                    match t {
-                        "READY" => {
-                            user_id = d.pointer("/user/id").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                            session_id = d.get("session_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                            let vs = json!({
-                                "op": 4,
-                                "d": { "guild_id": guild_id, "channel_id": channel_id, "self_mute": true, "self_deaf": false }
-                            });
-                            let _ = write.send(Message::Text(vs.to_string().into())).await;
-                            let sc = json!({
-                                "op": 18,
-                                "d": { "type": "guild", "guild_id": guild_id, "channel_id": channel_id, "preferred_region": Value::Null }
-                            });
-                            let _ = write.send(Message::Text(sc.to_string().into())).await;
-                            log(format!("Go Live stream started (user {user_id})"));
+                        None => {
+                            log("Gateway stream ended".into());
+                            break;
                         }
-                        "VOICE_SERVER_UPDATE" => {
-                            let v_tok = d.get("token").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                            let v_ep = d.get("endpoint").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                            let v_gid = d.get("guild_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                            if !v_ep.is_empty() && !v_tok.is_empty() {
-                                let uid = user_id.clone();
-                                let sid = session_id.clone();
-                                let cid = channel_id.clone();
-                                let st_flag = stop.clone();
-                                let lg = log.clone();
-                                tokio::spawn(async move {
-                                    let _ = crate::watcher::connect_voice_ws(
-                                        "voice", &v_ep, &v_gid, &uid, &sid, &v_tok, group_id, Some(&cid), false, st_flag, &*lg,
-                                    ).await;
-                                });
+                    };
+                    let text = match frame {
+                        Message::Text(t) => t.to_string(),
+                        Message::Close(cf) => {
+                            if let Some(c) = cf {
+                                let code_num: u16 = c.code.into();
+                                log(format!("Gateway closed ({code_num}): {}", c.reason));
+                                if matches!(code_num, 4004 | 4010 | 4011 | 4013 | 4014) {
+                                    fatal = true;
+                                }
+                            } else {
+                                log("Gateway closed by remote".into());
                             }
+                            break;
                         }
-                        "STREAM_CREATE" => {
-                            let sk = d.get("stream_key").and_then(|x| x.as_str()).unwrap_or("");
-                            log(format!("STREAM_CREATE confirmed: {sk}"));
-                        }
-                        "STREAM_SERVER_UPDATE" => {
-                            let s_tok = d.get("token").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                            let s_ep = d.get("endpoint").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                            let rtc_id = d
-                                .get("rtc_server_id")
-                                .and_then(|x| x.as_str())
-                                .map(|s| s.to_string())
-                                .unwrap_or_else(|| guild_id.clone());
-                            if !s_ep.is_empty() && !s_tok.is_empty() {
-                                let uid = user_id.clone();
-                                let sid = session_id.clone();
-                                let cid = channel_id.clone();
-                                let st_flag = stop.clone();
-                                let lg = log.clone();
-                                log("Connecting Go Live stream voice/DAVE transport...".into());
-                                tokio::spawn(async move {
-                                    let _ = crate::watcher::connect_voice_ws(
-                                        "stream", &s_ep, &rtc_id, &uid, &sid, &s_tok, group_id, Some(&cid), true, st_flag, &*lg,
-                                    ).await;
-                                });
+                        _ => continue,
+                    };
+                    let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+                    if let Some(s) = v.get("s").and_then(|x| x.as_u64()) {
+                        seq = Some(s);
+                    }
+                    let op = v.get("op").and_then(|x| x.as_u64()).unwrap_or(99);
+                    if op == 7 {
+                        log("Gateway requested reconnect (op 7)".into());
+                        break;
+                    } else if op == 9 {
+                        let resumable = v.get("d").and_then(|x| x.as_bool()).unwrap_or(false);
+                        log(format!("Gateway invalid session (op 9, resumable={resumable})"));
+                        break;
+                    } else if op == 10 {
+                        let ms = v.pointer("/d/heartbeat_interval").and_then(|x| x.as_u64()).unwrap_or(41250);
+                        hb_timer = tokio::time::interval(Duration::from_millis(ms));
+                        let ident = json!({
+                            "op": 2,
+                            "d": {
+                                "token": state.token,
+                                "capabilities": crate::watcher::CAPABILITIES,
+                                "properties": ctx.raw_properties,
+                                "presence": { "status": "online", "since": 0, "activities": [], "afk": false }
                             }
+                        });
+                        let _ = write.send(Message::Text(ident.to_string().into())).await;
+                    } else if op == 0 {
+                        let t = v.get("t").and_then(|x| x.as_str()).unwrap_or("");
+                        let d = &v["d"];
+                        match t {
+                            "READY" => {
+                                user_id = d.pointer("/user/id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                session_id = d.get("session_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                let vs = json!({
+                                    "op": 4,
+                                    "d": { "guild_id": guild_id, "channel_id": channel_id, "self_mute": true, "self_deaf": false }
+                                });
+                                let _ = write.send(Message::Text(vs.to_string().into())).await;
+                                let sc = json!({
+                                    "op": 18,
+                                    "d": { "type": "guild", "guild_id": guild_id, "channel_id": channel_id, "preferred_region": Value::Null }
+                                });
+                                let _ = write.send(Message::Text(sc.to_string().into())).await;
+                                log(format!("Go Live stream started (user {user_id})"));
+                            }
+                            "VOICE_SERVER_UPDATE" => {
+                                let v_tok = d.get("token").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                let v_ep = d.get("endpoint").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                let v_gid = d.get("guild_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                if !v_ep.is_empty() && !v_tok.is_empty() {
+                                    let uid = user_id.clone();
+                                    let sid = session_id.clone();
+                                    let cid = channel_id.clone();
+                                    let st_flag = stop.clone();
+                                    let lg = log.clone();
+                                    tokio::spawn(async move {
+                                        let _ = crate::watcher::connect_voice_ws(
+                                            "voice", &v_ep, &v_gid, &uid, &sid, &v_tok, group_id, Some(&cid), false, st_flag, &*lg,
+                                        ).await;
+                                    });
+                                }
+                            }
+                            "STREAM_CREATE" => {
+                                let sk = d.get("stream_key").and_then(|x| x.as_str()).unwrap_or("");
+                                log(format!("STREAM_CREATE confirmed: {sk}"));
+                            }
+                            "STREAM_SERVER_UPDATE" => {
+                                let s_tok = d.get("token").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                let s_ep = d.get("endpoint").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                let rtc_id = d
+                                    .get("rtc_server_id")
+                                    .and_then(|x| x.as_str())
+                                    .map(|s| s.to_string())
+                                    .unwrap_or_else(|| guild_id.clone());
+                                if !s_ep.is_empty() && !s_tok.is_empty() {
+                                    let uid = user_id.clone();
+                                    let sid = session_id.clone();
+                                    let cid = channel_id.clone();
+                                    let st_flag = stop.clone();
+                                    let lg = log.clone();
+                                    log("Connecting Go Live stream voice/DAVE transport...".into());
+                                    tokio::spawn(async move {
+                                        let _ = crate::watcher::connect_voice_ws(
+                                            "stream", &s_ep, &rtc_id, &uid, &sid, &s_tok, group_id, Some(&cid), true, st_flag, &*lg,
+                                        ).await;
+                                    });
+                                }
+                            }
+                            _ => {}
                         }
-                        _ => {}
                     }
                 }
             }
         }
-    }
 
-    if !user_id.is_empty() {
-        let sk = format!("guild:{guild_id}:{channel_id}:{user_id}");
-        let sd = json!({ "op": 19, "d": { "stream_key": sk } });
-        let _ = write.send(Message::Text(sd.to_string().into())).await;
-        let leave = json!({ "op": 4, "d": { "guild_id": Value::Null, "channel_id": Value::Null, "self_mute": false, "self_deaf": false } });
-        let _ = write.send(Message::Text(leave.to_string().into())).await;
+        if !user_id.is_empty() {
+            let sk = format!("guild:{guild_id}:{channel_id}:{user_id}");
+            let sd = json!({ "op": 19, "d": { "stream_key": sk } });
+            let _ = write.send(Message::Text(sd.to_string().into())).await;
+            let leave = json!({ "op": 4, "d": { "guild_id": Value::Null, "channel_id": Value::Null, "self_mute": false, "self_deaf": false } });
+            let _ = write.send(Message::Text(leave.to_string().into())).await;
+        }
+
+        if fatal || stop.load(Ordering::Relaxed) {
+            break;
+        }
+        if let Some(limit) = target_dur {
+            if started.elapsed() >= limit {
+                log("Requested stream duration reached, stopping cleanly".into());
+                break;
+            }
+        }
+        log("Gateway disconnected; reconnecting in 3s...".into());
+        tokio::time::sleep(Duration::from_secs(3)).await;
     }
 
     let elapsed_hours = started.elapsed().as_secs_f64() / 3600.0;
