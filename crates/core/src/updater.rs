@@ -127,3 +127,4 @@ pub async fn download_and_replace(client: &reqwest::Client, tag: &str) -> Result
     }
     Ok(exe)
 }
+

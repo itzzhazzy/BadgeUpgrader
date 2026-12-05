@@ -5,8 +5,8 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::num::NonZeroU16;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::UdpSocket;
 use tokio_tungstenite::{
@@ -67,8 +67,9 @@ pub async fn connect_voice_ws(
     group_id: u64,
     channel_id: Option<&str>,
     video: bool,
+    preview_jpg: Option<&'static [u8]>,
     stop: Arc<AtomicBool>,
-    log: &impl Fn(String),
+    log: Arc<dyn Fn(String) + Send + Sync>,
 ) -> Result<()> {
     let host = endpoint.split(':').next().unwrap_or(endpoint);
     let port = endpoint.split(':').nth(1);
@@ -101,12 +102,15 @@ pub async fn connect_voice_ws(
     let uid_num: u64 = user_id.parse().unwrap_or(0);
     let mut hb_timer = tokio::time::interval(Duration::from_secs(15));
     let mut seq_ack: i64 = -1;
-    let mut dave: Option<DaveSession> = None;
+    let dave: Arc<Mutex<Option<DaveSession>>> = Arc::new(Mutex::new(None));
     let mut dave_version: u16 = 0;
     let mut pending_transitions: HashMap<u16, u16> = HashMap::new();
     let mut dave_announced = false;
     let mut mls_failures = 0u8;
     let mut udp_sock: Option<Arc<UdpSocket>> = None;
+    let mut audio_ssrc: u32 = 0;
+    let mut video_ssrc: u32 = 0;
+    let mut video_started = false;
 
     while !stop.load(Ordering::Relaxed) {
         tokio::select! {
@@ -126,10 +130,12 @@ pub async fn connect_voice_ws(
                         }
                         seq_ack = u16::from_be_bytes([bin[0], bin[1]]) as i64;
                         let op = bin[2];
-                        let Some(ds) = dave.as_mut() else { continue };
                         match op {
                             25 => {
-                                let _ = ds.set_external_sender(&bin[3..]);
+                                let mut g = dave.lock().unwrap();
+                                if let Some(ds) = g.as_mut() {
+                                    let _ = ds.set_external_sender(&bin[3..]);
+                                }
                             }
                             27 => {
                                 if bin.len() < 4 {
@@ -140,13 +146,23 @@ pub async fn connect_voice_ws(
                                 } else {
                                     ProposalsOperationType::REVOKE
                                 };
-                                if let Ok(Some(cw)) = ds.process_proposals(kind, &bin[4..], None) {
-                                    let mut body = Vec::with_capacity(1 + cw.commit.len() + cw.welcome.as_ref().map(|w| w.len()).unwrap_or(0));
-                                    body.push(28);
-                                    body.extend_from_slice(&cw.commit);
-                                    if let Some(w) = cw.welcome {
-                                        body.extend_from_slice(&w);
-                                    }
+                                let pkt = {
+                                    let mut g = dave.lock().unwrap();
+                                    g.as_mut()
+                                        .and_then(|ds| ds.process_proposals(kind, &bin[4..], None).ok().flatten())
+                                        .map(|cw| {
+                                            let mut body = Vec::with_capacity(
+                                                1 + cw.commit.len() + cw.welcome.as_ref().map(|w| w.len()).unwrap_or(0),
+                                            );
+                                            body.push(28);
+                                            body.extend_from_slice(&cw.commit);
+                                            if let Some(w) = cw.welcome {
+                                                body.extend_from_slice(&w);
+                                            }
+                                            body
+                                        })
+                                };
+                                if let Some(body) = pkt {
                                     let _ = write.send(Message::Binary(body.into())).await;
                                 }
                             }
@@ -155,14 +171,15 @@ pub async fn connect_voice_ws(
                                     continue;
                                 }
                                 let tid = u16::from_be_bytes([bin[3], bin[4]]);
-                                let res: Result<(), String> = if op == 29 {
-                                    ds.process_commit(&bin[5..]).map(|_| ()).map_err(|e| e.to_string())
-                                } else {
-                                    ds.process_welcome(&bin[5..], None).map_err(|e| e.to_string())
-                                };
-                                match res {
-                                    Ok(()) => {
-                                        mls_failures = 0;
+                                let (res, ready_now) = {
+                                    let mut g = dave.lock().unwrap();
+                                    let Some(ds) = g.as_mut() else { continue };
+                                    let r: Result<(), String> = if op == 29 {
+                                        ds.process_commit(&bin[5..]).map(|_| ()).map_err(|e| e.to_string())
+                                    } else {
+                                        ds.process_welcome(&bin[5..], None).map_err(|e| e.to_string())
+                                    };
+                                    if r.is_ok() {
                                         pending_transitions.insert(tid, dave_version);
                                         let _ = ds.prepare_transition(tid, dave_version);
                                         if tid == 0 {
@@ -170,10 +187,17 @@ pub async fn connect_voice_ws(
                                                 dave_version = ver;
                                                 let _ = ds.execute_transition(0);
                                             }
-                                        } else {
+                                        }
+                                    }
+                                    (r, ds.is_ready())
+                                };
+                                match res {
+                                    Ok(()) => {
+                                        mls_failures = 0;
+                                        if tid != 0 {
                                             let _ = write.send(Message::Text(json!({ "op": 23, "d": { "transition_id": tid } }).to_string().into())).await;
                                         }
-                                        if ds.is_ready() && !dave_announced {
+                                        if ready_now && !dave_announced {
                                             dave_announced = true;
                                             log(format!("[{label}] DAVE E2EE established"));
                                         }
@@ -185,15 +209,21 @@ pub async fn connect_voice_ws(
                                             break;
                                         }
                                         let _ = write.send(Message::Text(json!({ "op": 31, "d": { "transition_id": tid } }).to_string().into())).await;
-                                        if let Some(nz) = NonZeroU16::new(dave_version) {
-                                            if ds.reinit(nz, uid_num, group_id, None).is_ok() {
-                                                if let Ok(kp) = ds.create_key_package() {
-                                                    let mut pkt = Vec::with_capacity(1 + kp.len());
-                                                    pkt.push(26);
-                                                    pkt.extend_from_slice(&kp);
-                                                    let _ = write.send(Message::Binary(pkt.into())).await;
-                                                }
-                                            }
+                                        let kp_pkt = if let Some(nz) = NonZeroU16::new(dave_version) {
+                                            let mut g = dave.lock().unwrap();
+                                            g.as_mut().and_then(|ds| {
+                                                ds.reinit(nz, uid_num, group_id, None).ok()?;
+                                                let kp = ds.create_key_package().ok()?;
+                                                let mut pkt = Vec::with_capacity(1 + kp.len());
+                                                pkt.push(26);
+                                                pkt.extend_from_slice(&kp);
+                                                Some(pkt)
+                                            })
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(pkt) = kp_pkt {
+                                            let _ = write.send(Message::Binary(pkt.into())).await;
                                         }
                                     }
                                 }
@@ -214,6 +244,11 @@ pub async fn connect_voice_ws(
                             }
                             2 => {
                                 let ssrc = v.pointer("/d/ssrc").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+                                audio_ssrc = ssrc;
+                                video_ssrc = v
+                                    .pointer("/d/streams/0/ssrc")
+                                    .and_then(|x| x.as_u64())
+                                    .unwrap_or(ssrc as u64 + 1) as u32;
                                 let ip = v.pointer("/d/ip").and_then(|x| x.as_str()).unwrap_or("");
                                 let port = v.pointer("/d/port").and_then(|x| x.as_u64()).unwrap_or(0) as u16;
                                 let modes: Vec<&str> = v
@@ -263,12 +298,26 @@ pub async fn connect_voice_ws(
                             }
                             4 => {
                                 dave_version = v.pointer("/d/dave_protocol_version").and_then(|x| x.as_u64()).unwrap_or(0) as u16;
+                                let secret_key: Option<[u8; 32]> = v
+                                    .pointer("/d/secret_key")
+                                    .and_then(|x| x.as_array())
+                                    .and_then(|arr| {
+                                        if arr.len() != 32 {
+                                            return None;
+                                        }
+                                        let mut key = [0u8; 32];
+                                        for (idx, val) in arr.iter().enumerate() {
+                                            key[idx] = val.as_u64()? as u8;
+                                        }
+                                        Some(key)
+                                    });
                                 log(format!("[{label}] connected (DAVE v{dave_version})"));
-                                if let Some(nz) = NonZeroU16::new(dave_version) {
-                                    let ok = match dave.as_mut() {
+                                let kp_pkt = if let Some(nz) = NonZeroU16::new(dave_version) {
+                                    let mut g = dave.lock().unwrap();
+                                    let ok = match g.as_mut() {
                                         None => match DaveSession::new(nz, uid_num, group_id, None) {
                                             Ok(s) => {
-                                                dave = Some(s);
+                                                *g = Some(s);
                                                 true
                                             }
                                             Err(_) => false,
@@ -276,14 +325,54 @@ pub async fn connect_voice_ws(
                                         Some(ds) => ds.reinit(nz, uid_num, group_id, None).is_ok(),
                                     };
                                     if ok {
-                                        if let Some(ds) = dave.as_mut() {
-                                            if let Ok(kp) = ds.create_key_package() {
-                                                let mut pkt = Vec::with_capacity(1 + kp.len());
-                                                pkt.push(26);
-                                                pkt.extend_from_slice(&kp);
-                                                let _ = write.send(Message::Binary(pkt.into())).await;
+                                        g.as_mut().and_then(|ds| ds.create_key_package().ok()).map(|kp| {
+                                            let mut pkt = Vec::with_capacity(1 + kp.len());
+                                            pkt.push(26);
+                                            pkt.extend_from_slice(&kp);
+                                            pkt
+                                        })
+                                    } else {
+                                        None
+                                    }
+                                } else {
+                                    None
+                                };
+                                if let Some(pkt) = kp_pkt {
+                                    let _ = write.send(Message::Binary(pkt.into())).await;
+                                }
+                                if let (Some(jpg), Some(sock), Some(sk)) = (preview_jpg, udp_sock.as_ref(), secret_key) {
+                                    if !video_started && video_ssrc > 0 {
+                                        video_started = true;
+                                        let video_ann = json!({
+                                            "op": 12,
+                                            "d": {
+                                                "audio_ssrc": audio_ssrc,
+                                                "video_ssrc": video_ssrc,
+                                                "rtx_ssrc": video_ssrc + 1,
+                                                "streams": [{
+                                                    "type": "video",
+                                                    "rid": "100",
+                                                    "ssrc": video_ssrc,
+                                                    "rtx_ssrc": video_ssrc + 1,
+                                                    "active": true,
+                                                    "quality": 100,
+                                                    "max_bitrate": 500000,
+                                                    "max_framerate": 10,
+                                                    "max_resolution": { "type": "fixed", "width": 320, "height": 180 }
+                                                }]
                                             }
-                                        }
+                                        });
+                                        let _ = write.send(Message::Text(video_ann.to_string().into())).await;
+                                        let sock_c = sock.clone();
+                                        let dave_c = dave.clone();
+                                        let stop_c = stop.clone();
+                                        let log_c = log.clone();
+                                        tokio::spawn(async move {
+                                            crate::video_stream::run_ffmpeg_h264_sender(
+                                                jpg, sock_c, sk, video_ssrc, dave_c, stop_c, log_c,
+                                            )
+                                            .await;
+                                        });
                                     }
                                 }
                             }
@@ -291,20 +380,24 @@ pub async fn connect_voice_ws(
                                 let tid = v.pointer("/d/transition_id").and_then(|x| x.as_u64()).unwrap_or(0) as u16;
                                 let ver = v.pointer("/d/protocol_version").and_then(|x| x.as_u64()).unwrap_or(0) as u16;
                                 pending_transitions.insert(tid, ver);
-                                if let Some(ds) = dave.as_mut() {
-                                    let _ = ds.prepare_transition(tid, ver);
-                                    if ver == 0 {
-                                        ds.set_passthrough_mode(true, Some(120));
-                                    }
-                                }
-                                if tid == 0 {
-                                    if let Some(ver0) = pending_transitions.remove(&0) {
-                                        dave_version = ver0;
-                                        if let Some(ds) = dave.as_mut() {
-                                            let _ = ds.execute_transition(0);
+                                {
+                                    let mut g = dave.lock().unwrap();
+                                    if let Some(ds) = g.as_mut() {
+                                        let _ = ds.prepare_transition(tid, ver);
+                                        if ver == 0 {
+                                            ds.set_passthrough_mode(true, Some(120));
                                         }
                                     }
-                                } else {
+                                    if tid == 0 {
+                                        if let Some(ver0) = pending_transitions.remove(&0) {
+                                            dave_version = ver0;
+                                            if let Some(ds) = g.as_mut() {
+                                                let _ = ds.execute_transition(0);
+                                            }
+                                        }
+                                    }
+                                }
+                                if tid != 0 {
                                     let _ = write.send(Message::Text(json!({ "op": 23, "d": { "transition_id": tid } }).to_string().into())).await;
                                 }
                             }
@@ -312,12 +405,18 @@ pub async fn connect_voice_ws(
                                 let tid = v.pointer("/d/transition_id").and_then(|x| x.as_u64()).unwrap_or(0) as u16;
                                 if let Some(ver) = pending_transitions.remove(&tid) {
                                     dave_version = ver;
-                                    if let Some(ds) = dave.as_mut() {
-                                        let _ = ds.execute_transition(tid);
-                                        if ds.is_ready() && !dave_announced {
-                                            dave_announced = true;
-                                            log(format!("[{label}] DAVE E2EE established"));
+                                    let ready_now = {
+                                        let mut g = dave.lock().unwrap();
+                                        if let Some(ds) = g.as_mut() {
+                                            let _ = ds.execute_transition(tid);
+                                            ds.is_ready()
+                                        } else {
+                                            false
                                         }
+                                    };
+                                    if ready_now && !dave_announced {
+                                        dave_announced = true;
+                                        log(format!("[{label}] DAVE E2EE established"));
                                     }
                                 }
                             }
@@ -325,15 +424,21 @@ pub async fn connect_voice_ws(
                                 if v.pointer("/d/epoch").and_then(|x| x.as_u64()) == Some(1) {
                                     let ver = v.pointer("/d/protocol_version").and_then(|x| x.as_u64()).unwrap_or(dave_version as u64) as u16;
                                     dave_version = ver;
-                                    if let (Some(nz), Some(ds)) = (NonZeroU16::new(ver), dave.as_mut()) {
-                                        if ds.reinit(nz, uid_num, group_id, None).is_ok() {
-                                            if let Ok(kp) = ds.create_key_package() {
-                                                let mut pkt = Vec::with_capacity(1 + kp.len());
-                                                pkt.push(26);
-                                                pkt.extend_from_slice(&kp);
-                                                let _ = write.send(Message::Binary(pkt.into())).await;
-                                            }
-                                        }
+                                    let kp_pkt = if let Some(nz) = NonZeroU16::new(ver) {
+                                        let mut g = dave.lock().unwrap();
+                                        g.as_mut().and_then(|ds| {
+                                            ds.reinit(nz, uid_num, group_id, None).ok()?;
+                                            let kp = ds.create_key_package().ok()?;
+                                            let mut pkt = Vec::with_capacity(1 + kp.len());
+                                            pkt.push(26);
+                                            pkt.extend_from_slice(&kp);
+                                            Some(pkt)
+                                        })
+                                    } else {
+                                        None
+                                    };
+                                    if let Some(pkt) = kp_pkt {
+                                        let _ = write.send(Message::Binary(pkt.into())).await;
                                     }
                                 }
                             }
@@ -484,8 +589,9 @@ pub async fn run_watcher<F: Fn(String) + Send + Sync + 'static>(
                                             grp,
                                             cid.as_deref(),
                                             false,
+                                            None,
                                             st_flag,
-                                            &*lg,
+                                            lg,
                                         )
                                         .await;
                                     });
@@ -519,8 +625,9 @@ pub async fn run_watcher<F: Fn(String) + Send + Sync + 'static>(
                                             grp,
                                             cid.as_deref(),
                                             true,
+                                            None,
                                             st_flag,
-                                            &*lg,
+                                            lg,
                                         )
                                         .await;
                                     });
