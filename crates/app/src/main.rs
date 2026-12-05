@@ -13,6 +13,7 @@ use badgeupgrader_core::{
     secret_store,
     session::AccountSessionState,
     streamer::{self, StreamerStats},
+    updater,
     watcher,
 };
 use std::sync::{Arc, Mutex};
@@ -36,7 +37,12 @@ async fn main() {
     }
 
     let mut theme = ThemeKind::from_name(&state.theme);
+    updater::cleanup_old_binary();
     tui::enter_ui();
+    if ensure_update_check(&client, theme.palette()).await {
+        tui::leave_ui();
+        return;
+    }
     if !ensure_github_gate(&client, &mut state, theme.palette()).await {
         tui::leave_ui();
         return;
@@ -98,6 +104,45 @@ async fn main() {
             _ => {}
         }
     }
+}
+
+async fn ensure_update_check(client: &reqwest::Client, p: Palette) -> bool {
+    let cur = env!("CARGO_PKG_VERSION");
+    let Some(latest) = updater::check_latest_version(client, cur).await else {
+        return false;
+    };
+
+    let sub = format!("New version available: v{cur} -> {latest}");
+    match tui::arrow_menu(
+        p,
+        "Update Available",
+        &[
+            "Update Now (verify SHA256 & restart)",
+            "Skip for Now",
+        ],
+        &sub,
+    ) {
+        Some(0) => {
+            tui::draw_header(p, &format!("Updating to {latest}"));
+            tui::info(p, "update", &format!("downloading {latest} and verifying SHA256SUMS..."));
+            match updater::download_and_replace(client, &latest).await {
+                Ok(exe) => {
+                    tui::ok(p, "update", "verified and installed — restarting...");
+                    let _ = std::process::Command::new(&exe).spawn();
+                    return true;
+                }
+                Err(e) => {
+                    tui::err(p, "update", &e.to_string());
+                    tui::set_available_update(latest);
+                    tui::pause(p, "continue anyway");
+                }
+            }
+        }
+        _ => {
+            tui::set_available_update(latest);
+        }
+    }
+    false
 }
 
 async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountSessionState, p: Palette) -> bool {

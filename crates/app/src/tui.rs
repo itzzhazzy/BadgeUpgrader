@@ -6,6 +6,13 @@ use crossterm::{
     terminal::{self, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use std::io::{self, Write};
+use std::sync::OnceLock;
+
+static UPDATE_TAG: OnceLock<String> = OnceLock::new();
+
+pub fn set_available_update(tag: String) {
+    let _ = UPDATE_TAG.set(tag);
+}
 
 const BANNER: &[&str] = &[
     "██████╗  █████╗ ██████╗  ██████╗ ███████╗██╗   ██╗██████╗  ██████╗ ██████╗  █████╗ ██████╗ ███████╗██████╗",
@@ -255,10 +262,18 @@ fn draw_banner_at(p: Palette, subtitle: &str, cols: usize, top_pad: usize) {
     }
     println!();
     let ver = env!("CARGO_PKG_VERSION");
-    let sub_plain = format!("v{ver}  ·  {subtitle}");
-    let sub_pad = center_pad(cols, sub_plain.chars().count());
+    let upd_plain = UPDATE_TAG
+        .get()
+        .map(|t| format!(" ↑ {t}"))
+        .unwrap_or_default();
+    let sub_plain = format!("v{ver}{upd_plain}  ·  {subtitle}");
+    let sub_pad = center_pad(cols, str_width(&sub_plain));
+    let upd_colored = UPDATE_TAG
+        .get()
+        .map(|t| format!(" {}↑ {t}{}", fg_bold(p.ok), RESET))
+        .unwrap_or_default();
     println!(
-        "{sub_pad}{}v{ver}{}  {}·{}  {}{}{}",
+        "{sub_pad}{}v{ver}{}{upd_colored}  {}·{}  {}{}{}",
         fg_bold(p.primary),
         RESET,
         fg(p.muted),

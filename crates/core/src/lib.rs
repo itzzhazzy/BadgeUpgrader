@@ -8,5 +8,6 @@ pub mod hypesquad;
 pub mod secret_store;
 pub mod session;
 pub mod streamer;
+pub mod updater;
 pub mod watcher;
 
