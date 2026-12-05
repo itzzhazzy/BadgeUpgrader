@@ -114,10 +114,13 @@ pub async fn find_first_voice_channel(
     None
 }
 
-pub const STREAM_TIERS_UNUSED_GUARD: () = ();
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 
-// Valid 16x16 dark-purple JPEG for /streams/{key}/preview when ffmpeg is not used
-const FALLBACK_PREVIEW_DATA_URI: &str = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAAQABABAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
+const STREAM_PREVIEW_JPG: &[u8] = include_bytes!("../../../assets/stream_preview.jpg");
+
+fn stream_preview_data_uri() -> String {
+    format!("data:image/jpeg;base64,{}", STANDARD.encode(STREAM_PREVIEW_JPG))
+}
 
 async fn post_stream_preview(
     client: &reqwest::Client,
@@ -134,7 +137,7 @@ async fn post_stream_preview(
         .header("x-super-properties", super_props_b64)
         .header("origin", "https://discord.com")
         .header("referer", "https://discord.com/channels/@me")
-        .json(&json!({ "thumbnail": FALLBACK_PREVIEW_DATA_URI }))
+        .json(&json!({ "thumbnail": stream_preview_data_uri() }))
         .timeout(Duration::from_secs(10))
         .send()
         .await
@@ -338,6 +341,10 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                                 if !sk.is_empty() {
                                     let unpause = json!({ "op": 22, "d": { "stream_key": sk, "paused": false } });
                                     let _ = write.send(Message::Text(unpause.to_string().into())).await;
+                                    let st = post_stream_preview(&client, &state.token, &ctx.encoded_properties, &sk).await;
+                                    if st == 204 || st == 200 {
+                                        log("Stream preview image uploaded".into());
+                                    }
                                     active_stream_key = sk;
                                 }
                             }

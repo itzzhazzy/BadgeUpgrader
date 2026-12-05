@@ -22,6 +22,9 @@
   <img src="https://img.shields.io/badge/Game%20Variety-Supported-A855F7?style=flat-square&labelColor=1a1a1a" alt="Game Variety" />
   <img src="https://github.com/mezotv/discord-badges/raw/main/assets/streaming/phenomenon.svg" alt="Streaming icon" height="20" />
   <img src="https://img.shields.io/badge/Go%20Live%20Streaming-Supported-A855F7?style=flat-square&labelColor=1a1a1a" alt="Go Live Streaming" />
+  <a href="https://discord.gg/rp4H4YPvwJ">
+    <img src="https://img.shields.io/badge/Discord-Join%20Server-A855F7?style=flat-square&logo=discord&logoColor=white&labelColor=1a1a1a" alt="BadgeUpgrader Discord" />
+  </a>
 </p>
 
 </div>

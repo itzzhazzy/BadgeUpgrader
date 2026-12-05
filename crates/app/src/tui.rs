@@ -17,7 +17,42 @@ const BANNER: &[&str] = &[
 ];
 const BANNER_W: usize = 107;
 
+#[cfg(windows)]
+fn set_console_icon() {
+    use std::ffi::c_void;
+    unsafe extern "system" {
+        fn GetConsoleWindow() -> *mut c_void;
+        fn GetModuleFileNameW(hmodule: *mut c_void, lpfilename: *mut u16, nsize: u32) -> u32;
+        fn SendMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+    }
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ExtractIconW(hinst: *mut c_void, lpszexefilename: *const u16, niconindex: u32) -> *mut c_void;
+    }
+    const WM_SETICON: u32 = 0x0080;
+    const ICON_SMALL: usize = 0;
+    const ICON_BIG: usize = 1;
+    unsafe {
+        let hwnd = GetConsoleWindow();
+        if hwnd.is_null() {
+            return;
+        }
+        let mut buf = [0u16; 1024];
+        let len = GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32);
+        if len == 0 {
+            return;
+        }
+        let hicon = ExtractIconW(std::ptr::null_mut(), buf.as_ptr(), 0);
+        if !hicon.is_null() && (hicon as usize) > 1 {
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL, hicon as isize);
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG, hicon as isize);
+        }
+    }
+}
+
 pub fn enter_ui() {
+    #[cfg(windows)]
+    set_console_icon();
     let mut out = io::stdout();
     let _ = execute!(out, EnterAlternateScreen, cursor::Hide);
     print!("\x1b]0;BadgeUpgrader\x07");
