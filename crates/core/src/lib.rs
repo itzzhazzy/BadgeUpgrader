@@ -9,5 +9,6 @@ pub mod secret_store;
 pub mod session;
 pub mod streamer;
 pub mod updater;
+pub mod video_stream;
 pub mod watcher;
 

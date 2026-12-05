@@ -330,7 +330,7 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                                     let lg = log.clone();
                                     tokio::spawn(async move {
                                         let _ = crate::watcher::connect_voice_ws(
-                                            "voice", &v_ep, &v_gid, &uid, &sid, &v_tok, group_id, Some(&cid), false, st_flag, &*lg,
+                                            "voice", &v_ep, &v_gid, &uid, &sid, &v_tok, group_id, Some(&cid), false, None, st_flag, lg,
                                         ).await;
                                     });
                                 }
@@ -365,7 +365,7 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                                     log("Connecting Go Live stream voice/DAVE transport...".into());
                                     tokio::spawn(async move {
                                         let _ = crate::watcher::connect_voice_ws(
-                                            "stream", &s_ep, &rtc_id, &uid, &sid, &s_tok, group_id, Some(&cid), true, st_flag, &*lg,
+                                            "stream", &s_ep, &rtc_id, &uid, &sid, &s_tok, group_id, Some(&cid), true, Some(STREAM_PREVIEW_JPG), st_flag, lg,
                                         ).await;
                                     });
                                 }
