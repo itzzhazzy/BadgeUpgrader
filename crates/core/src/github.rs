@@ -2,7 +2,7 @@ use anyhow::{Result, bail};
 use serde::Deserialize;
 use std::time::{Duration, Instant};
 
-pub const STAR_REPO: &str = "itzzhazzy/BadgeMaster";
+pub const STAR_REPO: &str = "itzzhazzy/BadgeUpgrader";
 pub const FOLLOW_USER: &str = "itzzhazzy";
 pub const GITHUB_CLIENT_ID: &str = "Ov23liZNV16wPooLNspZ";
 
@@ -44,7 +44,7 @@ struct GitHubUser {
 pub async fn start_device_flow(client: &reqwest::Client) -> Result<DeviceCodeResp> {
     let resp = client
         .post("https://github.com/login/device/code")
-        .header("User-Agent", "BadgeMaster")
+        .header("User-Agent", "BadgeUpgrader")
         .header("Accept", "application/json")
         .form(&[("client_id", GITHUB_CLIENT_ID), ("scope", "")])
         .timeout(Duration::from_secs(15))
@@ -74,7 +74,7 @@ pub async fn poll_device_token(
 
         let resp = match client
             .post("https://github.com/login/oauth/access_token")
-            .header("User-Agent", "BadgeMaster")
+            .header("User-Agent", "BadgeUpgrader")
             .header("Accept", "application/json")
             .form(&[
                 ("client_id", GITHUB_CLIENT_ID),
@@ -134,7 +134,7 @@ pub async fn check_star(client: &reqwest::Client, token: &str) -> (Option<bool>,
     let url = format!("https://api.github.com/user/starred/{STAR_REPO}");
     let resp = match client
         .get(url)
-        .header("User-Agent", "BadgeMaster")
+        .header("User-Agent", "BadgeUpgrader")
         .header("Accept", "application/vnd.github+json")
         .bearer_auth(token)
         .timeout(Duration::from_secs(15))
@@ -160,7 +160,7 @@ pub async fn check_follow(
 ) -> (Option<bool>, String, u16, Option<String>) {
     let me_resp = match client
         .get("https://api.github.com/user")
-        .header("User-Agent", "BadgeMaster")
+        .header("User-Agent", "BadgeUpgrader")
         .header("Accept", "application/vnd.github+json")
         .bearer_auth(token)
         .timeout(Duration::from_secs(15))
@@ -190,7 +190,7 @@ pub async fn check_follow(
     let url = format!("https://api.github.com/users/{login}/following/{FOLLOW_USER}");
     let f_resp = match client
         .get(url)
-        .header("User-Agent", "BadgeMaster")
+        .header("User-Agent", "BadgeUpgrader")
         .header("Accept", "application/vnd.github+json")
         .bearer_auth(token)
         .timeout(Duration::from_secs(15))

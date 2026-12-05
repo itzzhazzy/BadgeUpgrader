@@ -1,10 +1,10 @@
 [package]
-name = "badgemaster"
+name = "badgeupgrader"
 version = "1.0.0"
 edition = "2024"
 
 [dependencies]
 anyhow = "1"
-badgemaster-core = { path = "../core" }
+badgeupgrader-core = { path = "../core" }
 crossterm = "0.28"
 tokio = { version = "1", features = ["full"] }

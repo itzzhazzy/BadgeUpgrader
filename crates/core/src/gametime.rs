@@ -12,8 +12,8 @@ use std::time::Duration;
 
 pub const AUTO_GAME_HOURS: f64 = 0.472;
 pub const AUTO_DAILY_HOURS: f64 = 24.0;
-pub const SCHEDULE_NAME: &str = "BadgeMaster Game Time";
-pub const CRON_MARK: &str = "# BadgeMaster Game Time";
+pub const SCHEDULE_NAME: &str = "BadgeUpgrader Game Time";
+pub const CRON_MARK: &str = "# BadgeUpgrader Game Time";
 pub const SCHEDULE_DEFAULT_TIME: &str = "09:00";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

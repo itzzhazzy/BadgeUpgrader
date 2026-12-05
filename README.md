@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/icon.png?v=2" alt="BadgeMaster" width="180" />
+<img src="assets/icon.png?v=3" alt="BadgeUpgrader" width="180" />
 
-# BadgeMaster
+# BadgeUpgrader
 
 **Discord badge leveling in Rust: Go Live stream time, game time, and game variety.**
 
@@ -10,8 +10,8 @@
   <img src="https://img.shields.io/badge/Rust-2024%20Edition-A855F7?style=for-the-badge&logo=rust&logoColor=white&labelColor=1a1a1a" alt="Rust 2024" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-A855F7?style=for-the-badge&labelColor=1a1a1a" alt="Windows | Linux" />
   <img src="https://img.shields.io/badge/stack-tokio%20%7C%20crossterm%20%7C%20davey-7C3AED?style=for-the-badge&labelColor=1a1a1a" alt="tokio | crossterm | davey" />
-  <a href="https://github.com/itzzhazzy/BadgeMaster/stargazers">
-    <img src="https://img.shields.io/github/stars/itzzhazzy/BadgeMaster?style=for-the-badge&logo=github&logoColor=white&color=A855F7&labelColor=1a1a1a" alt="GitHub stars" />
+  <a href="https://github.com/itzzhazzy/BadgeUpgrader/stargazers">
+    <img src="https://img.shields.io/github/stars/itzzhazzy/BadgeUpgrader?style=for-the-badge&logo=github&logoColor=white&color=A855F7&labelColor=1a1a1a" alt="GitHub stars" />
   </a>
 </p>
 
@@ -50,20 +50,20 @@
 **Windows (PowerShell):**
 
 ```powershell
-irm https://github.com/itzzhazzy/BadgeMaster/releases/latest/download/install.ps1 | iex
+irm https://github.com/itzzhazzy/BadgeUpgrader/releases/latest/download/install.ps1 | iex
 ```
 
 **Linux:**
 
 ```sh
-curl -fsSL https://github.com/itzzhazzy/BadgeMaster/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/itzzhazzy/BadgeUpgrader/releases/latest/download/install.sh | sh
 ```
 
-The installer downloads the latest binary into `%LOCALAPPDATA%\BadgeMaster` (Windows) or `~/.local/bin/badgemaster` (Linux), verifies `SHA256SUMS` before installing, and launches it. Your `session.json` is never overwritten.
+The installer downloads the latest binary into `%LOCALAPPDATA%\BadgeUpgrader` (Windows) or `~/.local/bin/badgeupgrader` (Linux), verifies `SHA256SUMS` before installing, and launches it. Your `session.json` is never overwritten.
 
 ### Update
 
-Close BadgeMaster and run the install command again. If the latest release matches your installed binary's SHA256, it skips downloading and launches immediately; otherwise it updates the binary while preserving `session.json`.
+Close BadgeUpgrader and run the install command again. If the latest release matches your installed binary's SHA256, it skips downloading and launches immediately; otherwise it updates the binary while preserving `session.json`.
 
 ### Verified installs
 
@@ -72,16 +72,16 @@ The installer pins to a release tag, downloads `SHA256SUMS`, and verifies the bi
 To pin a version or inspect the script first:
 
 ```powershell
-$env:BADGEMASTER_TAG = "v1.0.0"
-irm https://github.com/itzzhazzy/BadgeMaster/releases/download/v1.0.0/install.ps1 -OutFile install.ps1
+$env:BADGEUPGRADER_TAG = "v1.0.0"
+irm https://github.com/itzzhazzy/BadgeUpgrader/releases/download/v1.0.0/install.ps1 -OutFile install.ps1
 notepad install.ps1
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 ```sh
-curl -fsSLO https://github.com/itzzhazzy/BadgeMaster/releases/download/v1.0.0/install.sh
+curl -fsSLO https://github.com/itzzhazzy/BadgeUpgrader/releases/download/v1.0.0/install.sh
 less install.sh
-BADGEMASTER_TAG=v1.0.0 sh install.sh
+BADGEUPGRADER_TAG=v1.0.0 sh install.sh
 ```
 
 ## Build from Source
@@ -89,14 +89,14 @@ BADGEMASTER_TAG=v1.0.0 sh install.sh
 Requires the Rust toolchain (`cargo`):
 
 ```sh
-cargo build --release -p badgemaster
-./target/release/badgemaster
+cargo build --release -p badgeupgrader
+./target/release/badgeupgrader
 ```
 
 ## Usage
 
 On first run:
-1. **GitHub Verification**: Opens GitHub Device Login in your browser (and copies the code to your clipboard) to verify you have starred `itzzhazzy/BadgeMaster` and followed `itzzhazzy`.
+1. **GitHub Verification**: Opens GitHub Device Login in your browser (and copies the code to your clipboard) to verify you have starred `itzzhazzy/BadgeUpgrader` and followed `itzzhazzy`.
 2. **Discord Account Setup**: Copies the console token snippet to your clipboard, accepts your masked Discord token, validates it against `@me`, and auto-fetches your base cookie from `discord.com/app`.
 
 | Menu option | What it does |
@@ -109,17 +109,17 @@ On first run:
 | Inspect Profile & Badges | Display your account info and current badges |
 | Credentials & Storage | Update token, cookie, fingerprint, Watcher alt token, or verify token |
 | Theme Changer | Switch between `Purple`, `Pink`, `Gold`, `HypeSquad`, and `Cyan` |
-| Exit | Leave BadgeMaster cleanly |
+| Exit | Leave BadgeUpgrader cleanly |
 
 ## Game Time
 
 Discord counts at most `24h` of Game Time per day.
 
 - **Manual batch:** Submits `0.472h` per detectable title directly to Discord's `/science` endpoint — no Discord desktop app required.
-- **Daily task:** Installs a Windows Task Scheduler or Linux `cron` job (`badgemaster --run-gametime`) that resumes from `GameTime/gametime_auto.json` each day until all titles are submitted.
+- **Daily task:** Installs a Windows Task Scheduler or Linux `cron` job (`badgeupgrader --run-gametime`) that resumes from `GameTime/gametime_auto.json` each day until all titles are submitted.
 
 ```sh
-badgemaster --run-gametime
+badgeupgrader --run-gametime
 ```
 
 ## Streaming requirements
@@ -129,7 +129,7 @@ For Go Live stream time to count:
 1. A second account (or your **Watcher** alt) must sit in the same voice channel. Streaming alone in an empty channel is not counted.
 2. **Use data to personalize my Discord experience** must be enabled (`User Settings > Data & Privacy`).
 
-If you leave Guild ID and Channel ID blank (`auto`), BadgeMaster picks a voice channel from a server you are already in.
+If you leave Guild ID and Channel ID blank (`auto`), BadgeUpgrader picks a voice channel from a server you are already in.
 
 ## Files
 

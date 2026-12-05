@@ -70,7 +70,7 @@ impl Default for AccountSessionState {
 }
 
 pub fn data_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("BADGEMASTER_DIR") {
+    if let Ok(dir) = std::env::var("BADGEUPGRADER_DIR") {
         return PathBuf::from(dir);
     }
     std::env::current_exe()

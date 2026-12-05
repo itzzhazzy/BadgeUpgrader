@@ -15,18 +15,18 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            bin: badgemaster.exe
-            asset: badgemaster-windows-x86_64.exe
+            bin: badgeupgrader.exe
+            asset: badgeupgrader-windows-x86_64.exe
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            bin: badgemaster
-            asset: badgemaster-linux-x86_64
+            bin: badgeupgrader
+            asset: badgeupgrader-linux-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Build release binary
-        run: cargo build --release --locked -p badgemaster
+        run: cargo build --release --locked -p badgeupgrader
       - name: Stage asset
         shell: bash
         run: |

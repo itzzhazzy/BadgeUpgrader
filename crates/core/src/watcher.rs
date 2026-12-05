@@ -539,3 +539,15 @@ pub async fn run_watcher<F: Fn(String) + Send + Sync + 'static>(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ws_config;
+
+    #[test]
+    fn ws_config_has_no_message_limit() {
+        let cfg = ws_config();
+        assert_eq!(cfg.max_message_size, None);
+        assert_eq!(cfg.max_frame_size, None);
+    }
+}
