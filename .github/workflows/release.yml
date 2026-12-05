@@ -54,3 +54,27 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          body: |
+            ## BadgeUpgrader
+
+            Discord badge leveling in Rust: **Game Time**, **Game Variety**, **Go Live Streaming**, **Alt Watcher (DAVE E2EE)**, and **HypeSquad Picker**.
+
+            ### Highlights & Features
+            - **24-bit Rich Terminal UI:** Centered `BADGEUPGRADER` gradient banner, arrow-key menus, responsive boxes with wide-character & ANSI-preserving line wrapping, live rolling `LogBox`, and 5 themes (`Purple` default, `Pink`, `Gold`, `HypeSquad`, `Cyan`).
+            - **Game Time (Endpoint & Scheduler):** Submits `0.472h`/title up to Discord's `24h`/day cap with no Discord desktop app required, plus daily Windows Task Scheduler / Linux `cron` automation (`--run-gametime`).
+            - **Game Variety:** Short-session catalog runner across unclaimed detectable titles (`used_games` tracked in `session.json`).
+            - **Go Live Streamer + Integrated Watcher:** Properly sequences `op 18` (`STREAM_CREATE`) after voice join, unpauses (`op 22`), uploads the embedded `stream.png` preview thumbnail to `/streams/{key}/preview`, supports `auto` voice-channel selection, and can run your Watcher alt in the same session (`Esc` / `q` / `Ctrl+C` to stop cleanly).
+            - **Watcher (Alt + DAVE E2EE):** Dual voice + stream WebSocket transport with UDP discovery, `5s` keepalives, unbounded Gateway frames (`26MB+` `READY` payloads), and full `davey` DAVE MLS encryption.
+            - **HypeSquad Picker & Profile Inspector:** Join/leave Bravery, Brilliance, or Balance and inspect active badges.
+            - **Encrypted Storage & Windows Icon:** DPAPI + `icacls` / Linux `secret-tool` storage, GitHub Device Flow star/follow verification, and embedded Windows `.exe` / console icon.
+
+            ### Quick Install
+            **Windows (PowerShell):**
+            ```powershell
+            irm https://github.com/itzzhazzy/BadgeUpgrader/releases/latest/download/install.ps1 | iex
+            ```
+
+            **Linux:**
+            ```sh
+            curl -fsSL https://github.com/itzzhazzy/BadgeUpgrader/releases/latest/download/install.sh | sh
+            ```

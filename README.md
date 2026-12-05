@@ -22,7 +22,7 @@
   <img src="https://img.shields.io/badge/Game%20Variety-Supported-A855F7?style=flat-square&labelColor=1a1a1a" alt="Game Variety" />
   <img src="https://github.com/mezotv/discord-badges/raw/main/assets/streaming/phenomenon.svg" alt="Streaming icon" height="20" />
   <img src="https://img.shields.io/badge/Go%20Live%20Streaming-Supported-A855F7?style=flat-square&labelColor=1a1a1a" alt="Go Live Streaming" />
-  <a href="https://discord.gg/rp4H4YPvwJ">
+  <a href="https://discord.axilon.app">
     <img src="https://img.shields.io/badge/Discord-Join%20Server-A855F7?style=flat-square&logo=discord&logoColor=white&labelColor=1a1a1a" alt="BadgeUpgrader Discord" />
   </a>
 </p>
@@ -75,16 +75,16 @@ The installer pins to a release tag, downloads `SHA256SUMS`, and verifies the bi
 To pin a version or inspect the script first:
 
 ```powershell
-$env:BADGEUPGRADER_TAG = "v1.0.2"
-irm https://github.com/itzzhazzy/BadgeUpgrader/releases/download/v1.0.2/install.ps1 -OutFile install.ps1
+$env:BADGEUPGRADER_TAG = "v1.0.3"
+irm https://github.com/itzzhazzy/BadgeUpgrader/releases/download/v1.0.3/install.ps1 -OutFile install.ps1
 notepad install.ps1
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 ```sh
-curl -fsSLO https://github.com/itzzhazzy/BadgeUpgrader/releases/download/v1.0.2/install.sh
+curl -fsSLO https://github.com/itzzhazzy/BadgeUpgrader/releases/download/v1.0.3/install.sh
 less install.sh
-BADGEUPGRADER_TAG=v1.0.2 sh install.sh
+BADGEUPGRADER_TAG=v1.0.3 sh install.sh
 ```
 
 ## Build from Source
