@@ -1,28 +1,28 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeKind {
-    RoyalPurple,
-    BlossomPink,
-    ObsidianGold,
+    Purple,
+    Pink,
+    Gold,
     HypeSquad,
-    MidnightCyan,
+    Cyan,
 }
 
 impl ThemeKind {
     pub const ALL: &'static [ThemeKind] = &[
-        ThemeKind::RoyalPurple,
-        ThemeKind::BlossomPink,
-        ThemeKind::ObsidianGold,
+        ThemeKind::Purple,
+        ThemeKind::Pink,
+        ThemeKind::Gold,
         ThemeKind::HypeSquad,
-        ThemeKind::MidnightCyan,
+        ThemeKind::Cyan,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
-            ThemeKind::RoyalPurple => "Royal Purple",
-            ThemeKind::BlossomPink => "Blossom Pink",
-            ThemeKind::ObsidianGold => "Obsidian Gold",
+            ThemeKind::Purple => "Purple",
+            ThemeKind::Pink => "Pink",
+            ThemeKind::Gold => "Gold",
             ThemeKind::HypeSquad => "HypeSquad",
-            ThemeKind::MidnightCyan => "Midnight Cyan",
+            ThemeKind::Cyan => "Cyan",
         }
     }
 
@@ -31,12 +31,12 @@ impl ThemeKind {
             .iter()
             .copied()
             .find(|t| t.name().eq_ignore_ascii_case(name))
-            .unwrap_or(ThemeKind::RoyalPurple)
+            .unwrap_or(ThemeKind::Purple)
     }
 
     pub fn palette(self) -> Palette {
         match self {
-            ThemeKind::RoyalPurple => Palette {
+            ThemeKind::Purple => Palette {
                 stops: [(192, 132, 252), (168, 85, 247), (124, 58, 237)],
                 primary: (168, 85, 247),
                 border: (107, 68, 154),
@@ -46,7 +46,7 @@ impl ThemeKind {
                 err: (244, 96, 112),
                 warn: (250, 204, 21),
             },
-            ThemeKind::BlossomPink => Palette {
+            ThemeKind::Pink => Palette {
                 stops: [(255, 118, 178), (244, 143, 198), (192, 132, 252)],
                 primary: (244, 134, 178),
                 border: (120, 68, 96),
@@ -56,7 +56,7 @@ impl ThemeKind {
                 err: (244, 96, 112),
                 warn: (250, 204, 21),
             },
-            ThemeKind::ObsidianGold => Palette {
+            ThemeKind::Gold => Palette {
                 stops: [(255, 224, 102), (237, 203, 64), (196, 148, 24)],
                 primary: (237, 203, 64),
                 border: (122, 104, 42),
@@ -76,7 +76,7 @@ impl ThemeKind {
                 err: (225, 113, 95),
                 warn: (245, 188, 92),
             },
-            ThemeKind::MidnightCyan => Palette {
+            ThemeKind::Cyan => Palette {
                 stops: [(56, 189, 248), (99, 102, 241), (45, 212, 191)],
                 primary: (56, 189, 248),
                 border: (52, 92, 128),
