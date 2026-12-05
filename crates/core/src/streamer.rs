@@ -114,6 +114,36 @@ pub async fn find_first_voice_channel(
     None
 }
 
+pub const STREAM_TIERS_UNUSED_GUARD: () = ();
+
+// Valid 16x16 dark-purple JPEG for /streams/{key}/preview when ffmpeg is not used
+const FALLBACK_PREVIEW_DATA_URI: &str = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAAQABABAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
+
+async fn post_stream_preview(
+    client: &reqwest::Client,
+    token: &str,
+    super_props_b64: &str,
+    stream_key: &str,
+) -> u16 {
+    let encoded_key = stream_key.replace(':', "%3A");
+    let url = format!("https://discord.com/api/v9/streams/{encoded_key}/preview");
+    match client
+        .post(url)
+        .header("authorization", token)
+        .header("user-agent", USER_AGENT_IDENTIFIER)
+        .header("x-super-properties", super_props_b64)
+        .header("origin", "https://discord.com")
+        .header("referer", "https://discord.com/channels/@me")
+        .json(&json!({ "thumbnail": FALLBACK_PREVIEW_DATA_URI }))
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+    {
+        Ok(r) => r.status().as_u16(),
+        Err(_) => 0,
+    }
+}
+
 pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
     state: &mut AccountSessionState,
     mut guild_id: String,
@@ -172,6 +202,9 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
         let mut seq: Option<u64> = None;
         let mut user_id = String::new();
         let mut session_id = String::new();
+        let mut stream_requested = false;
+        let mut active_stream_key = String::new();
+        let mut preview_timer = tokio::time::interval(Duration::from_secs(60));
         let mut fatal = false;
 
         while !stop.load(Ordering::Relaxed) {
@@ -185,6 +218,12 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                     let hb = json!({ "op": 1, "d": seq });
                     if write.send(Message::Text(hb.to_string().into())).await.is_err() {
                         break;
+                    }
+                }
+                _ = preview_timer.tick(), if !active_stream_key.is_empty() => {
+                    let st = post_stream_preview(&client, &state.token, &ctx.encoded_properties, &active_stream_key).await;
+                    if st == 204 || st == 200 {
+                        log("Stream preview heartbeat sent".into());
                     }
                 }
                 msg = read.next() => {
@@ -252,17 +291,34 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                                     "d": { "guild_id": guild_id, "channel_id": channel_id, "self_mute": true, "self_deaf": false }
                                 });
                                 let _ = write.send(Message::Text(vs.to_string().into())).await;
-                                let sc = json!({
-                                    "op": 18,
-                                    "d": { "type": "guild", "guild_id": guild_id, "channel_id": channel_id, "preferred_region": Value::Null }
-                                });
-                                let _ = write.send(Message::Text(sc.to_string().into())).await;
-                                log(format!("Go Live stream started (user {user_id})"));
+                                log(format!("Joining voice channel (user {user_id})..."));
+                            }
+                            "VOICE_STATE_UPDATE" => {
+                                let uid = d.get("user_id").and_then(|x| x.as_str()).unwrap_or("");
+                                let cid = d.get("channel_id").and_then(|x| x.as_str()).unwrap_or("");
+                                if uid == user_id && cid == channel_id && !stream_requested {
+                                    stream_requested = true;
+                                    let sc = json!({
+                                        "op": 18,
+                                        "d": { "type": "guild", "guild_id": guild_id, "channel_id": channel_id, "preferred_region": Value::Null }
+                                    });
+                                    let _ = write.send(Message::Text(sc.to_string().into())).await;
+                                    log("Voice joined — requesting Go Live stream (op 18)...".into());
+                                }
                             }
                             "VOICE_SERVER_UPDATE" => {
                                 let v_tok = d.get("token").and_then(|x| x.as_str()).unwrap_or("").to_string();
                                 let v_ep = d.get("endpoint").and_then(|x| x.as_str()).unwrap_or("").to_string();
                                 let v_gid = d.get("guild_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                if !stream_requested {
+                                    stream_requested = true;
+                                    let sc = json!({
+                                        "op": 18,
+                                        "d": { "type": "guild", "guild_id": guild_id, "channel_id": channel_id, "preferred_region": Value::Null }
+                                    });
+                                    let _ = write.send(Message::Text(sc.to_string().into())).await;
+                                    log("Requesting Go Live stream (op 18)...".into());
+                                }
                                 if !v_ep.is_empty() && !v_tok.is_empty() {
                                     let uid = user_id.clone();
                                     let sid = session_id.clone();
@@ -277,8 +333,13 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                                 }
                             }
                             "STREAM_CREATE" => {
-                                let sk = d.get("stream_key").and_then(|x| x.as_str()).unwrap_or("");
+                                let sk = d.get("stream_key").and_then(|x| x.as_str()).unwrap_or("").to_string();
                                 log(format!("STREAM_CREATE confirmed: {sk}"));
+                                if !sk.is_empty() {
+                                    let unpause = json!({ "op": 22, "d": { "stream_key": sk, "paused": false } });
+                                    let _ = write.send(Message::Text(unpause.to_string().into())).await;
+                                    active_stream_key = sk;
+                                }
                             }
                             "STREAM_SERVER_UPDATE" => {
                                 let s_tok = d.get("token").and_then(|x| x.as_str()).unwrap_or("").to_string();

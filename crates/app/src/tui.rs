@@ -477,6 +477,29 @@ pub fn masked_input(p: Palette, label: &str) -> String {
     chars.into_iter().collect()
 }
 
+pub fn spawn_stop_listener(stop: std::sync::Arc<std::sync::atomic::AtomicBool>) -> std::thread::JoinHandle<()> {
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+    std::thread::spawn(move || {
+        let _ = terminal::enable_raw_mode();
+        while !stop.load(Ordering::Relaxed) {
+            if event::poll(Duration::from_millis(120)).unwrap_or(false) {
+                if let Ok(Event::Key(ev)) = event::read() {
+                    if ev.kind != KeyEventKind::Press {
+                        continue;
+                    }
+                    let is_ctrl_c = ev.code == KeyCode::Char('c') && ev.modifiers.contains(KeyModifiers::CONTROL);
+                    if matches!(ev.code, KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('Q')) || is_ctrl_c {
+                        stop.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = terminal::disable_raw_mode();
+    })
+}
+
 pub fn arrow_menu(p: Palette, title: &str, items: &[&str], subtitle: &str) -> Option<usize> {
     if items.is_empty() {
         return None;
