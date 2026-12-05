@@ -72,16 +72,16 @@ The installer pins to a release tag, downloads `SHA256SUMS`, and verifies the bi
 To pin a version or inspect the script first:
 
 ```powershell
-$env:BADGEMASTER_TAG = "v0.1.0"
-irm https://github.com/itzzhazzy/BadgeMaster/releases/download/v0.1.0/install.ps1 -OutFile install.ps1
+$env:BADGEMASTER_TAG = "v1.0.0"
+irm https://github.com/itzzhazzy/BadgeMaster/releases/download/v1.0.0/install.ps1 -OutFile install.ps1
 notepad install.ps1
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 ```sh
-curl -fsSLO https://github.com/itzzhazzy/BadgeMaster/releases/download/v0.1.0/install.sh
+curl -fsSLO https://github.com/itzzhazzy/BadgeMaster/releases/download/v1.0.0/install.sh
 less install.sh
-BADGEMASTER_TAG=v0.1.0 sh install.sh
+BADGEMASTER_TAG=v1.0.0 sh install.sh
 ```
 
 ## Build from Source
