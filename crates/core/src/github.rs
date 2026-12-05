@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 pub const STAR_REPO: &str = "itzzhazzy/BadgeMaster";
 pub const FOLLOW_USER: &str = "itzzhazzy";
-pub const GITHUB_CLIENT_ID: &str = "Ov23liu4TVIYMEPe5ArO";
+pub const GITHUB_CLIENT_ID: &str = "Ov23liZNV16wPooLNspZ";
 
 #[derive(Debug, Deserialize)]
 pub struct DeviceCodeResp {
