@@ -63,7 +63,7 @@ impl Default for AccountSessionState {
             stream_channel_id: String::new(),
             stream_channel_name: String::new(),
             stream_debug: false,
-            theme: "Blossom Pink".to_string(),
+            theme: "Royal Purple".to_string(),
             unreadable: HashSet::new(),
         }
     }

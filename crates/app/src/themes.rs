@@ -1,5 +1,6 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeKind {
+    RoyalPurple,
     BlossomPink,
     ObsidianGold,
     HypeSquad,
@@ -8,6 +9,7 @@ pub enum ThemeKind {
 
 impl ThemeKind {
     pub const ALL: &'static [ThemeKind] = &[
+        ThemeKind::RoyalPurple,
         ThemeKind::BlossomPink,
         ThemeKind::ObsidianGold,
         ThemeKind::HypeSquad,
@@ -16,6 +18,7 @@ impl ThemeKind {
 
     pub fn name(self) -> &'static str {
         match self {
+            ThemeKind::RoyalPurple => "Royal Purple",
             ThemeKind::BlossomPink => "Blossom Pink",
             ThemeKind::ObsidianGold => "Obsidian Gold",
             ThemeKind::HypeSquad => "HypeSquad",
@@ -28,11 +31,21 @@ impl ThemeKind {
             .iter()
             .copied()
             .find(|t| t.name().eq_ignore_ascii_case(name))
-            .unwrap_or(ThemeKind::BlossomPink)
+            .unwrap_or(ThemeKind::RoyalPurple)
     }
 
     pub fn palette(self) -> Palette {
         match self {
+            ThemeKind::RoyalPurple => Palette {
+                stops: [(192, 132, 252), (168, 85, 247), (124, 58, 237)],
+                primary: (168, 85, 247),
+                border: (107, 68, 154),
+                text: (234, 232, 244),
+                muted: (146, 140, 170),
+                ok: (68, 207, 132),
+                err: (244, 96, 112),
+                warn: (250, 204, 21),
+            },
             ThemeKind::BlossomPink => Palette {
                 stops: [(255, 118, 178), (244, 143, 198), (192, 132, 252)],
                 primary: (244, 134, 178),

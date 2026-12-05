@@ -7,21 +7,21 @@
 **Discord badge leveling in Rust: Game Time, Game Variety, Go Live streaming & DAVE Watcher.**
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Rust-2024%20Edition-F472B6?style=for-the-badge&logo=rust&logoColor=white&labelColor=1a1a1a" alt="Rust 2024" />
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-F472B6?style=for-the-badge&labelColor=1a1a1a" alt="Windows | Linux" />
-  <img src="https://img.shields.io/badge/stack-tokio%20%7C%20crossterm%20%7C%20davey-C084FC?style=for-the-badge&labelColor=1a1a1a" alt="tokio | crossterm | davey" />
+  <img src="https://img.shields.io/badge/Rust-2024%20Edition-A855F7?style=for-the-badge&logo=rust&logoColor=white&labelColor=1a1a1a" alt="Rust 2024" />
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-A855F7?style=for-the-badge&labelColor=1a1a1a" alt="Windows | Linux" />
+  <img src="https://img.shields.io/badge/stack-tokio%20%7C%20crossterm%20%7C%20davey-7C3AED?style=for-the-badge&labelColor=1a1a1a" alt="tokio | crossterm | davey" />
   <a href="https://github.com/itzzhazzy/BadgeMaster/stargazers">
-    <img src="https://img.shields.io/github/stars/itzzhazzy/BadgeMaster?style=for-the-badge&logo=github&logoColor=white&color=F472B6&labelColor=1a1a1a" alt="GitHub stars" />
+    <img src="https://img.shields.io/github/stars/itzzhazzy/BadgeMaster?style=for-the-badge&logo=github&logoColor=white&color=A855F7&labelColor=1a1a1a" alt="GitHub stars" />
   </a>
 </p>
 
 <p align="center">
   <img src="https://github.com/mezotv/discord-badges/raw/main/assets/game-time/eternal.svg" alt="Game Time icon" height="20" />
-  <img src="https://img.shields.io/badge/Game%20Time-Supported-F472B6?style=flat-square&labelColor=1a1a1a" alt="Game Time" />
+  <img src="https://img.shields.io/badge/Game%20Time-Supported-A855F7?style=flat-square&labelColor=1a1a1a" alt="Game Time" />
   <img src="https://github.com/mezotv/discord-badges/raw/main/assets/game-variety/universalist.svg" alt="Game Variety icon" height="20" />
-  <img src="https://img.shields.io/badge/Game%20Variety-Supported-F472B6?style=flat-square&labelColor=1a1a1a" alt="Game Variety" />
+  <img src="https://img.shields.io/badge/Game%20Variety-Supported-A855F7?style=flat-square&labelColor=1a1a1a" alt="Game Variety" />
   <img src="https://github.com/mezotv/discord-badges/raw/main/assets/streaming/phenomenon.svg" alt="Streaming icon" height="20" />
-  <img src="https://img.shields.io/badge/Go%20Live%20Streaming-Supported-F472B6?style=flat-square&labelColor=1a1a1a" alt="Go Live Streaming" />
+  <img src="https://img.shields.io/badge/Go%20Live%20Streaming-Supported-A855F7?style=flat-square&labelColor=1a1a1a" alt="Go Live Streaming" />
 </p>
 
 </div>
@@ -30,7 +30,7 @@
 
 ## Features
 
-- **24-bit Rich Terminal UI**: Centered banner, keyboard-driven menus, responsive panels with ANSI-preserving line wrapping, live rolling `LogBox` panels, and 4 built-in themes (`Blossom Pink`, `Obsidian Gold`, `HypeSquad`, `Midnight Cyan`).
+- **24-bit Rich Terminal UI**: Centered banner, keyboard-driven menus, responsive panels with ANSI-preserving line wrapping, live rolling `LogBox` panels, and 5 built-in themes (`Royal Purple` default, `Blossom Pink`, `Obsidian Gold`, `HypeSquad`, `Midnight Cyan`).
 - **Game Time (Endpoint & Scheduler)**: Sends playtime across the detectable catalog (`0.472h` per title, up to Discord's `24h`/day cap) with no Discord desktop app required. Run batches manually or install a daily Windows Task Scheduler / Linux `cron` job (`--run-gametime`).
 - **Game Variety**: Configurable short-session catalog runner across Discord's detectable titles.
 - **Go Live Streamer**: Headless Go Live session runner with streaming tier tracking, configurable intervals/breaks, and voice channel selection.
