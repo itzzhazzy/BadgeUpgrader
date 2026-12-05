@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/icon.png?v=3" alt="BadgeUpgrader" width="180" />
+<img src="https://raw.githubusercontent.com/itzzhazzy/BadgeUpgrader/main/assets/icon.png?v=4" alt="BadgeUpgrader" width="180" />
 
 # BadgeUpgrader
 
@@ -72,16 +72,16 @@ The installer pins to a release tag, downloads `SHA256SUMS`, and verifies the bi
 To pin a version or inspect the script first:
 
 ```powershell
-$env:BADGEUPGRADER_TAG = "v1.0.0"
-irm https://github.com/itzzhazzy/BadgeUpgrader/releases/download/v1.0.0/install.ps1 -OutFile install.ps1
+$env:BADGEUPGRADER_TAG = "v1.0.1"
+irm https://github.com/itzzhazzy/BadgeUpgrader/releases/download/v1.0.1/install.ps1 -OutFile install.ps1
 notepad install.ps1
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 ```sh
-curl -fsSLO https://github.com/itzzhazzy/BadgeUpgrader/releases/download/v1.0.0/install.sh
+curl -fsSLO https://github.com/itzzhazzy/BadgeUpgrader/releases/download/v1.0.1/install.sh
 less install.sh
-BADGEUPGRADER_TAG=v1.0.0 sh install.sh
+BADGEUPGRADER_TAG=v1.0.1 sh install.sh
 ```
 
 ## Build from Source
