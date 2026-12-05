@@ -9,7 +9,26 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::net::UdpSocket;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::{
+    connect_async_with_config,
+    tungstenite::{Message, protocol::WebSocketConfig},
+};
+
+fn ws_config() -> WebSocketConfig {
+    let mut cfg = WebSocketConfig::default();
+    cfg.max_message_size = None;
+    cfg.max_frame_size = None;
+    cfg
+}
+
+pub async fn connect_unbounded_ws(
+    url: &str,
+) -> Result<(
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    tokio_tungstenite::tungstenite::handshake::client::Response,
+)> {
+    Ok(connect_async_with_config(url, Some(ws_config()), false).await?)
+}
 
 pub const GATEWAY_URL: &str = "wss://gateway.discord.gg/?v=9&encoding=json";
 pub const CAPABILITIES: u64 = 16381;
@@ -58,7 +77,7 @@ pub async fn connect_voice_ws(
         _ => format!("wss://{host}/?v=8"),
     };
 
-    let (ws, _) = connect_async(&url).await?;
+    let (ws, _) = connect_unbounded_ws(&url).await?;
     let (mut write, mut read) = ws.split();
 
     let mut ident_d = json!({
@@ -343,7 +362,7 @@ pub async fn run_watcher<F: Fn(String) + Send + Sync + 'static>(
 
     while !stop.load(Ordering::Relaxed) {
         log("Connecting alt account to Discord Gateway...".into());
-        let (ws, _) = match connect_async(GATEWAY_URL).await {
+        let (ws, _) = match connect_unbounded_ws(GATEWAY_URL).await {
             Ok(pair) => pair,
             Err(e) => {
                 log(format!("Gateway connect failed: {e}; retrying in 5s"));

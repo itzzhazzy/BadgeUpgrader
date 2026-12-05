@@ -178,6 +178,7 @@ impl AccountSessionState {
             "cookie" => &self.cookie,
             "analytics_token" => &self.analytics_token,
             "watcher_token" => &self.watcher_token,
+            "github_token" => &self.github_token,
             _ => "",
         }
     }
@@ -188,6 +189,7 @@ impl AccountSessionState {
             "cookie" => self.cookie = val,
             "analytics_token" => self.analytics_token = val,
             "watcher_token" => self.watcher_token = val,
+            "github_token" => self.github_token = val,
             _ => {}
         }
     }
