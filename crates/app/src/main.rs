@@ -112,14 +112,14 @@ async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountSession
     for _attempt in 0..2 {
         if token.is_empty() {
             let intro = vec![
-                format!("BadgeMaster requires GitHub verification before setup:"),
+                "BadgeMaster requires GitHub verification before setup:".to_string(),
                 format!("1. Star:   https://github.com/{}", github::STAR_REPO),
                 format!("2. Follow: https://github.com/{}", github::FOLLOW_USER),
                 String::new(),
-                "Starting GitHub Device Login...".to_string(),
+                "Complete both steps, then continue to GitHub Device Login.".to_string(),
             ];
             tui::panel(p, "GitHub Gate", &intro);
-            println!();
+            tui::pause(p, "start GitHub login");
 
             let dev = match github::start_device_flow(client).await {
                 Ok(d) => d,

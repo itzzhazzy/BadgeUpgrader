@@ -219,10 +219,11 @@ fn draw_banner_at(p: Palette, subtitle: &str, cols: usize, top_pad: usize) {
         println!("{pad}{}", grad_text(&p.stops, title));
     }
     println!();
-    let sub_plain = format!("v0.1.0  ·  {subtitle}");
+    let ver = env!("CARGO_PKG_VERSION");
+    let sub_plain = format!("v{ver}  ·  {subtitle}");
     let sub_pad = center_pad(cols, sub_plain.chars().count());
     println!(
-        "{sub_pad}{}v0.1.0{}  {}·{}  {}{}{}",
+        "{sub_pad}{}v{ver}{}  {}·{}  {}{}{}",
         fg_bold(p.primary),
         RESET,
         fg(p.muted),
