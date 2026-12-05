@@ -155,12 +155,20 @@ pub async fn run_ffmpeg_h264_sender(
             "10",
             "-c:v",
             "libx264",
+            "-profile:v",
+            "baseline",
+            "-level",
+            "3.1",
+            "-bf",
+            "0",
             "-tune",
             "stillimage",
             "-preset",
             "ultrafast",
             "-g",
             "20",
+            "-x264-params",
+            "repeat-headers=1:keyint=20:min-keyint=20:scenecut=0",
             "-b:v",
             "150k",
             "-f",
@@ -195,6 +203,7 @@ pub async fn run_ffmpeg_h264_sender(
     let mut seq: u16 = 1;
     let mut ts: u32 = 9000;
     let mut counter: u32 = 1;
+    let mut sent_first = false;
 
     while !stop.load(Ordering::Relaxed) {
         let n = match stdout.read(&mut tmp).await {
@@ -228,6 +237,10 @@ pub async fn run_ffmpeg_h264_sender(
                     let _ = sock.send(&pkt).await;
                 }
             }
+            if !sent_first {
+                sent_first = true;
+                log(format!("Streaming live H.264 frames (ssrc={video_ssrc}, {} bytes)", payload_frame.len()));
+            }
             ts = ts.wrapping_add(9000); // 90kHz / 10fps
         }
     }
@@ -259,3 +272,4 @@ fn find_frame_boundary(buf: &[u8]) -> Option<usize> {
     }
     None
 }
+
