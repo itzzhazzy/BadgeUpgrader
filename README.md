@@ -160,6 +160,13 @@ If you leave Guild ID and Channel ID blank (`auto`), BadgeUpgrader picks a voice
 - `session.json` keeps Discord tokens, clearance cookie, analytics token, and GitHub token encrypted with Windows DPAPI (locked to your Windows user via `icacls`) or in the Linux desktop keyring (`secret-tool`). Never share or commit `session.json`.
 - The GitHub login requests no write scopes (public read-only check for star & follow). You can revoke it anytime under GitHub Settings > Applications.
 
+## Guides
+
+- [Windows Guide](docs/windows.md)
+- [Linux Guide](docs/linux.md)
+- [Go Live Streaming & Watcher](docs/streaming.md)
+- [Troubleshooting](docs/troubleshooting.md)
+
 ## Disclaimer
 
 For educational purposes only. This tool uses a user token and sends generated telemetry and streaming activity, which violates Discord's Terms of Service. Accounts using it can be banned. Use at your own risk. This project is not affiliated with Discord.
