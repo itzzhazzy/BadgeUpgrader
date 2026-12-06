@@ -1,7 +1,10 @@
 use crate::themes::{Palette, RESET, fg, fg_bold, grad_text};
 use crossterm::{
     cursor,
-    event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
+    event::{
+        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+        MouseButton, MouseEventKind,
+    },
     execute,
     terminal::{self, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -577,6 +580,8 @@ pub fn arrow_menu(p: Palette, title: &str, items: &[&str], subtitle: &str) -> Op
             .min(max_box_w);
 
         let pad = center_pad(cols, width + 2);
+        let box_left = cols.saturating_sub(width + 2) / 2;
+        let items_start_row = top_pad + banner_lines + 4;
         let bc = fg(p.border);
         let shown_title = truncate_str(title, width.saturating_sub(4));
         let top_fill = width.saturating_sub(str_width(&shown_title) + 3);
@@ -599,15 +604,44 @@ pub fn arrow_menu(p: Palette, title: &str, items: &[&str], subtitle: &str) -> Op
             }
         }
         println!("{pad}{bc}╰{}╯{RESET}", "─".repeat(width));
-        let hint = truncate_str("↑/↓ move · Enter select · Esc/q back", cols.saturating_sub(2));
-        let hint_pad = center_pad(cols, hint.chars().count());
+        let hint = truncate_str("↑/↓ or mouse · Enter/Click select · Esc/q back", cols.saturating_sub(2));
+        let hint_pad = center_pad(cols, str_width(&hint));
         println!("{hint_pad}{}{hint}{RESET}", fg(p.muted));
         let _ = out.flush();
         let _ = terminal::enable_raw_mode();
+        let _ = execute!(out, EnableMouseCapture);
 
         loop {
             match event::read() {
                 Ok(Event::Resize(_, _)) => break,
+                Ok(Event::Mouse(me)) => {
+                    let row = me.row as usize;
+                    let col = me.column as usize;
+                    let inside_x = col >= box_left && col < box_left + width + 2;
+                    let inside_y = row >= items_start_row && row < items_start_row + items.len();
+                    match me.kind {
+                        MouseEventKind::Down(MouseButton::Left) if inside_x && inside_y => {
+                            sel = row - items_start_row;
+                            break 'outer Some(sel);
+                        }
+                        MouseEventKind::Moved if inside_x && inside_y => {
+                            let hovered = row - items_start_row;
+                            if hovered != sel {
+                                sel = hovered;
+                                break;
+                            }
+                        }
+                        MouseEventKind::ScrollUp => {
+                            sel = if sel == 0 { items.len() - 1 } else { sel - 1 };
+                            break;
+                        }
+                        MouseEventKind::ScrollDown => {
+                            sel = (sel + 1) % items.len();
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
                 Ok(Event::Key(ev)) if ev.kind == KeyEventKind::Press || ev.kind == KeyEventKind::Repeat => {
                     match ev.code {
                         KeyCode::Up | KeyCode::Char('k') => {
@@ -631,6 +665,7 @@ pub fn arrow_menu(p: Palette, title: &str, items: &[&str], subtitle: &str) -> Op
         }
     };
 
+    let _ = execute!(out, DisableMouseCapture);
     let _ = terminal::disable_raw_mode();
     res
 }
