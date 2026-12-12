@@ -175,6 +175,6 @@ For educational purposes only. This tool uses a user token and sends generated t
 
 <div align="center">
 
-<sub>Made by <a href="https://github.com/itzzhazzy">itzzhazzy</a> · Built in Rust with <a href="https://github.com/discord/davey">davey</a> · Inspired by <a href="https://github.com/ItzMeShadow999/BadgeMaxxer">BadgeMaxxer</a></sub>
+<sub>Made by <a href="https://github.com/itzzhazzy">itzzhazzy</a>, <a href="https://github.com/junaidahmad1601">Junaid</a> · Built in Rust with <a href="https://github.com/discord/davey">davey</a> · Inspired by <a href="https://github.com/ItzMeShadow999/BadgeMaxxer">BadgeMaxxer</a></sub>
 
 </div>
