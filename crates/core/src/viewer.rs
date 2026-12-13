@@ -1,4 +1,4 @@
-use crate::discord::RuntimeClientContext;
+use crate::discord::identity::ClientIdentity;
 use anyhow::{Result, anyhow};
 use davey::{DaveSession, ProposalsOperationType};
 use futures_util::{SinkExt, StreamExt};
@@ -116,7 +116,7 @@ pub async fn connect_voice_ws(
     while !stop.load(Ordering::Relaxed) {
         tokio::select! {
             _ = hb_timer.tick() => {
-                let hb = json!({ "op": 3, "d": { "t": crate::discord::now_ms(), "seq_ack": seq_ack } });
+                let hb = json!({ "op": 3, "d": { "t": crate::discord::clock::now_ms(), "seq_ack": seq_ack } });
                 if write.send(Message::Text(hb.to_string().into())).await.is_err() {
                     break;
                 }
@@ -459,7 +459,7 @@ pub async fn connect_voice_ws(
     Ok(())
 }
 
-pub async fn run_watcher<F: Fn(String) + Send + Sync + 'static>(
+pub async fn run_viewer<F: Fn(String) + Send + Sync + 'static>(
     alt_token: String,
     target_user_id: String,
     guild_id: Option<String>,
@@ -468,7 +468,7 @@ pub async fn run_watcher<F: Fn(String) + Send + Sync + 'static>(
     log: Arc<F>,
 ) -> Result<()> {
     let client = reqwest::Client::new();
-    let ctx = RuntimeClientContext::initialize(&client).await;
+    let ctx = ClientIdentity::establish(&client).await;
 
     while !stop.load(Ordering::Relaxed) {
         log("Connecting alt account to Discord Gateway...".into());
@@ -518,7 +518,7 @@ pub async fn run_watcher<F: Fn(String) + Send + Sync + 'static>(
                             "d": {
                                 "token": alt_token,
                                 "capabilities": CAPABILITIES,
-                                "properties": ctx.raw_properties,
+                                "properties": ctx.properties,
                                 "presence": { "status": "online", "since": 0, "activities": [], "afk": false },
                             }
                         });

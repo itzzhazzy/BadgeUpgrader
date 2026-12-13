@@ -2,34 +2,38 @@ mod themes;
 mod tui;
 
 use badgeupgrader_core::{
+    account::AccountRecord,
     discord::{
-        self, DISPATCH_BATCH_LIMIT, NETWORK_COOLDOWN_MS, RuntimeClientContext,
-        TelemetryEventFabricator,
+        catalog,
+        clock::now_sec,
+        identity::{ClientIdentity, bootstrap_cookies, cookie_from_paste, normalize_token},
+        profile::{self, ensure_analytics_token},
+        ranks::standing_for,
+        reporter::PlaytimeReporter,
     },
-    gametime::{self, AutoProgress},
+    playtime::{self, EndpointProgress},
     github,
-    hypesquad::{self, House},
+    houses::{self, House},
     reqwest,
     secret_store,
-    session::AccountSessionState,
-    streamer::{self, StreamerStats},
+    golive::{self, GoLiveStats},
     updater,
-    watcher,
+    viewer,
 };
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 use themes::{Palette, RESET, ThemeKind, fg, fg_bold};
 
+const VARIETY_HOURS_DEFAULT: f64 = 1.0;
 const TOKEN_SNIPPET: &str = "copy(((w=webpackChunkdiscord_app).push([[Symbol()],{},o=>{try{Object.values(o.c).some(e=>e.exports?.setToken&&(w.t=e.exports.getToken()))}catch{}}]),w.t))";
 
 #[tokio::main]
 async fn main() {
     let client = reqwest::Client::new();
-    let mut state = AccountSessionState::restore();
+    let mut state = AccountRecord::load();
 
     if std::env::args().any(|a| a == "--run-gametime") {
-        if let Err(e) = gametime::run_endpoint_batch(&client, &mut state, |m| println!("{m}")).await {
+        if let Err(e) = playtime::run_endpoint_batch(&client, &mut state, |m| println!("{m}")).await {
             eprintln!("GameTime error: {e}");
             std::process::exit(1);
         }
@@ -51,10 +55,11 @@ async fn main() {
 
     loop {
         let p = theme.palette();
-        let gt = AutoProgress::load();
-        let stats = StreamerStats::load();
+        let gt = EndpointProgress::load();
+        let stats = GoLiveStats::load();
         let total_hrs = state.total_stream_hours_claimed.max(stats.hours);
-        let (tier_lvl, tier_name, _) = streamer::tier_for_hours(total_hrs);
+        let standing = standing_for(total_hrs);
+        let (tier_lvl, tier_name) = (standing.level(), standing.name());
         let tok_status = if state.token.is_empty() { "no token" } else { "token saved" };
         let sub = format!(
             "{} · {:.1}h GameTime · Stream Tier {} ({}) · Theme: {}",
@@ -94,7 +99,7 @@ async fn main() {
                 if let Some(new_theme) = menu_theme(p, theme) {
                     theme = new_theme;
                     state.theme = theme.name().to_string();
-                    let _ = state.persist();
+                    let _ = state.save();
                 }
             }
             Some(8) | None => {
@@ -145,7 +150,7 @@ async fn ensure_update_check(client: &reqwest::Client, p: Palette) -> bool {
     false
 }
 
-async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountSessionState, p: Palette) -> bool {
+async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountRecord, p: Palette) -> bool {
     tui::draw_header(p, "GitHub Verification");
 
     let mut token = state.github_token.clone();
@@ -199,7 +204,7 @@ async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountSession
                 Ok(t) => {
                     token = t;
                     state.github_token = token.clone();
-                    let _ = state.persist();
+                    let _ = state.save();
                 }
                 Err(e) => {
                     tui::err(p, "github", &e.to_string());
@@ -219,7 +224,7 @@ async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountSession
             break;
         }
         state.github_token.clear();
-        let _ = state.persist();
+        let _ = state.save();
         token.clear();
     }
 
@@ -272,7 +277,7 @@ async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountSession
 
     if !login.is_empty() && login != state.github_user {
         state.github_user = login.clone();
-        let _ = state.persist();
+        let _ = state.save();
     }
 
     tui::ok(p, "star", &format!("verified ({})", github::STAR_REPO));
@@ -280,7 +285,7 @@ async fn ensure_github_gate(client: &reqwest::Client, state: &mut AccountSession
     true
 }
 
-async fn ensure_first_run_setup(client: &reqwest::Client, state: &mut AccountSessionState, p: Palette) {
+async fn ensure_first_run_setup(client: &reqwest::Client, state: &mut AccountRecord, p: Palette) {
     if state.token.is_empty() {
         tui::draw_header(p, "First-Time Setup");
         let copied = tui::copy_to_clipboard(TOKEN_SNIPPET);
@@ -307,14 +312,14 @@ async fn ensure_first_run_setup(client: &reqwest::Client, state: &mut AccountSes
                 tui::pause(p, "continue to menu");
                 break;
             }
-            let cleaned = discord::clean_token(&raw);
-            let ctx = RuntimeClientContext::initialize(client).await;
-            match discord::request_analytics_credential(client, &cleaned, &ctx.encoded_properties).await {
+            let cleaned = normalize_token(&raw);
+            let ctx = ClientIdentity::establish(client).await;
+            match profile::fetch_analytics_token(client, &cleaned, &ctx.properties_b64).await {
                 Ok((cred, user)) => {
                     state.token = cleaned;
                     state.analytics_token = cred;
-                    state.fetched_at = discord::now_sec();
-                    let _ = state.persist();
+                    state.fetched_at = now_sec();
+                    let _ = state.save();
                     tui::ok(p, "account", &format!("logged in as @{} ({})", user.username, user.id));
                     break;
                 }
@@ -330,10 +335,10 @@ async fn ensure_first_run_setup(client: &reqwest::Client, state: &mut AccountSes
 
     if !state.token.is_empty() && state.cookie.is_empty() {
         tui::info(p, "cookie", "fetching base cookie from discord.com...");
-        let c = discord::fetch_base_cookies(client).await;
+        let c = bootstrap_cookies(client).await;
         if !c.is_empty() {
             state.cookie = c;
-            let _ = state.persist();
+            let _ = state.save();
             tui::ok(p, "cookie", "saved automatically");
         } else {
             tui::info(p, "cookie", "could not auto-fetch; if requests get 403, paste cookie in Credentials");
@@ -342,15 +347,15 @@ async fn ensure_first_run_setup(client: &reqwest::Client, state: &mut AccountSes
     }
 }
 
-async fn menu_gametime(client: &reqwest::Client, state: &mut AccountSessionState, p: Palette) {
+async fn menu_gametime(client: &reqwest::Client, state: &mut AccountRecord, p: Palette) {
     loop {
-        let gt = AutoProgress::load();
+        let gt = EndpointProgress::load();
         let sub = format!(
             "{} titles · {:.1}h total · {:.1}h/{:.0}h today",
             gt.games,
             gt.hours,
             gt.hours_today(),
-            gametime::AUTO_DAILY_HOURS
+            playtime::DAILY_HOURS_CAP
         );
         match tui::arrow_menu(
             p,
@@ -366,7 +371,7 @@ async fn menu_gametime(client: &reqwest::Client, state: &mut AccountSessionState
         ) {
             Some(0) => {
                 let mut lb = tui::LogBox::new(p, "Game Time", "Submitting daily batch", 10);
-                match gametime::run_endpoint_batch(client, state, |m| lb.push_info("gametime", &m)).await {
+                match playtime::run_endpoint_batch(client, state, |m| lb.push_info("gametime", &m)).await {
                     Ok((done, failed)) => {
                         if failed {
                             lb.push_err("gametime", &format!("stopped with {done} submitted"));
@@ -380,9 +385,9 @@ async fn menu_gametime(client: &reqwest::Client, state: &mut AccountSessionState
             }
             Some(1) => {
                 tui::draw_header(p, "Game Time — Scheduler");
-                let raw = tui::prompt_line(p, &format!("Time of day HH:MM [{}]", gametime::SCHEDULE_DEFAULT_TIME));
-                let when = if raw.is_empty() { gametime::SCHEDULE_DEFAULT_TIME } else { &raw };
-                match gametime::install_schedule(when) {
+                let raw = tui::prompt_line(p, &format!("Time of day HH:MM [{}]", playtime::DEFAULT_RUN_TIME));
+                let when = if raw.is_empty() { playtime::DEFAULT_RUN_TIME } else { &raw };
+                match playtime::install_schedule(when) {
                     Ok(()) => tui::ok(p, "schedule", &format!("daily task installed at {when}")),
                     Err(e) => tui::err(p, "schedule", &e.to_string()),
                 }
@@ -390,7 +395,7 @@ async fn menu_gametime(client: &reqwest::Client, state: &mut AccountSessionState
             }
             Some(2) => {
                 tui::draw_header(p, "Game Time — Scheduler");
-                match gametime::remove_schedule() {
+                match playtime::remove_schedule() {
                     Ok(()) => tui::ok(p, "schedule", "daily task removed"),
                     Err(e) => tui::err(p, "schedule", &e.to_string()),
                 }
@@ -404,7 +409,7 @@ async fn menu_gametime(client: &reqwest::Client, state: &mut AccountSessionState
                     &[
                         format!("Titles submitted: {}", gt.games),
                         format!("Total hours:      {:.2}h", gt.hours),
-                        format!("Today:            {:.2}h / {:.0}h", gt.hours_today(), gametime::AUTO_DAILY_HOURS),
+                        format!("Today:            {:.2}h / {:.0}h", gt.hours_today(), playtime::DAILY_HOURS_CAP),
                         format!("Titles left today:{}", gt.titles_left_today()),
                         format!("Last result:      {}", if gt.last_result.is_empty() { "none" } else { &gt.last_result }),
                     ],
@@ -416,30 +421,30 @@ async fn menu_gametime(client: &reqwest::Client, state: &mut AccountSessionState
     }
 }
 
-async fn menu_variety(client: &reqwest::Client, state: &mut AccountSessionState, p: Palette) {
+async fn menu_variety(client: &reqwest::Client, state: &mut AccountRecord, p: Palette) {
     tui::draw_header(p, "Game Variety");
-    let hrs_in = tui::prompt_line(p, &format!("Hours per title [{}]", discord::VARIETY_DEFAULT_HOURS));
-    let hours: f64 = hrs_in.parse().unwrap_or(discord::VARIETY_DEFAULT_HOURS).clamp(0.1, 24.0);
+    let hrs_in = tui::prompt_line(p, &format!("Hours per title [{}]", VARIETY_HOURS_DEFAULT));
+    let hours: f64 = hrs_in.parse().unwrap_or(VARIETY_HOURS_DEFAULT).clamp(0.1, 24.0);
     let cnt_in = tui::prompt_line(p, "Number of titles [50]");
     let limit: usize = cnt_in.parse().unwrap_or(50).max(1);
 
     let mut lb = tui::LogBox::new(p, "Game Variety", &format!("{limit} titles · {hours:.2}h each"), 10);
-    let ctx = RuntimeClientContext::initialize(client).await;
-    if let Err(e) = discord::synchronize_credentials(client, state, &ctx.encoded_properties).await {
+    let ctx = ClientIdentity::establish(client).await;
+    if let Err(e) = ensure_analytics_token(client, state, &ctx.properties_b64).await {
         lb.push_err("auth", &e.to_string());
         tui::pause(p, "go back");
         return;
     }
 
     lb.push_info("catalog", "loading detectable games...");
-    let Ok(titles) = discord::load_game_catalog(client).await else {
+    let Ok(titles) = catalog::load(client).await else {
         lb.push_err("catalog", "failed to load detectable games");
         tui::pause(p, "go back");
         return;
     };
 
     let used: std::collections::HashSet<String> = state.used_games.iter().cloned().collect();
-    let unused: Vec<_> = titles.into_iter().filter(|t| !used.contains(&t.title_id)).collect();
+    let unused: Vec<_> = titles.into_iter().filter(|t| !used.contains(&t.id)).collect();
     if unused.is_empty() {
         lb.push_ok("variety", "all detectable titles have already been claimed");
         tui::pause(p, "go back");
@@ -447,42 +452,34 @@ async fn menu_variety(client: &reqwest::Client, state: &mut AccountSessionState,
     }
 
     let slice = &unused[..unused.len().min(limit)];
-    let fabricator = TelemetryEventFabricator::default();
+    let reporter = PlaytimeReporter::default();
     let duration_ms = (hours * 3_600_000.0).round() as u64;
-    let mut ok_count = 0usize;
-
-    for (idx, chunk) in slice.chunks(DISPATCH_BATCH_LIMIT).enumerate() {
-        let mut events = Vec::new();
-        for t in chunk {
-            events.extend(fabricator.assemble_complete_session(t, duration_ms, state, &ctx));
-        }
-        let code = fabricator.post_telemetry_batch(client, &events, state, &ctx).await;
-        if code == 204 {
-            for t in chunk {
-                state.used_games.push(t.title_id.clone());
-            }
-            state.total_games_claimed += chunk.len() as u64;
-            state.total_hours_claimed += chunk.len() as f64 * hours;
-            let _ = state.persist();
-            ok_count += chunk.len();
-            lb.push_ok(&format!("batch {}", idx + 1), &format!("{ok_count}/{} accepted", slice.len()));
-        } else {
-            lb.push_err(&format!("batch {}", idx + 1), &format!("HTTP {code}, stopping"));
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(NETWORK_COOLDOWN_MS)).await;
+    let outcome = reporter
+        .submit_games(client, state, &ctx, slice, duration_ms, |account, batch| {
+            account.used_games.extend(batch.games.iter().map(|g| g.id.clone()));
+            account.total_games_claimed += batch.games.len() as u64;
+            account.total_hours_claimed += batch.games.len() as f64 * hours;
+            let _ = account.save();
+            lb.push_ok(&format!("batch {}", batch.number), &format!("{}/{} accepted", batch.accepted_total, slice.len()));
+        })
+        .await;
+    if let Some((batch_no, code)) = outcome.stopped_at {
+        lb.push_err(&format!("batch {batch_no}"), &format!("HTTP {code}, stopping"));
     }
+    let ok_count = outcome.accepted;
     lb.push_ok("done", &format!("finished: {ok_count} titles accepted"));
     tui::pause(p, "go back");
 }
 
-async fn menu_streamer(client: &reqwest::Client, state: &mut AccountSessionState, p: Palette) {
+async fn menu_streamer(client: &reqwest::Client, state: &mut AccountRecord, p: Palette) {
     tui::draw_header(p, "Go Live Streamer");
-    let stats = StreamerStats::load();
+    let stats = GoLiveStats::load();
     let total_hrs = state.total_stream_hours_claimed.max(stats.hours);
-    let (lvl, name, next) = streamer::tier_for_hours(total_hrs);
-    let next_str = next
-        .map(|(nl, nn, req)| format!("{total_hrs:.1} / {req}h -> Tier {nl} ({nn})"))
+    let standing = standing_for(total_hrs);
+    let (lvl, name) = (standing.level(), standing.name());
+    let next_str = standing
+        .upcoming
+        .map(|r| format!("{total_hrs:.1} / {}h -> Tier {} ({})", r.hours_required, r.level, r.name))
         .unwrap_or_else(|| "Max tier reached".into());
     tui::panel(
         p,
@@ -500,7 +497,7 @@ async fn menu_streamer(client: &reqwest::Client, state: &mut AccountSessionState
     let c_hint = if state.last_channel_id.is_empty() { "auto" } else { &state.last_channel_id };
     let ch_raw = tui::prompt_line(p, &format!("Voice Channel ID or Link [{c_hint}]"));
     let ch_in = if ch_raw.is_empty() { state.last_channel_id.clone() } else { ch_raw };
-    let parsed = streamer::parse_voice_channel_ref(&ch_in);
+    let parsed = golive::parse_voice_channel_ref(&ch_in);
     let channel = if parsed.is_empty() { ch_in } else { parsed };
     let mins: u64 = tui::prompt_line(p, "Duration in minutes (0 = until Esc/q) [60]").parse().unwrap_or(60);
 
@@ -518,12 +515,12 @@ async fn menu_streamer(client: &reqwest::Client, state: &mut AccountSessionState
     };
     if use_watcher && state.watcher_token.is_empty() {
         let raw = tui::masked_input(p, "Watcher Alt Token (Enter to skip)");
-        state.watcher_token = discord::clean_token(&raw);
+        state.watcher_token = normalize_token(&raw);
     }
 
     state.last_guild_id = guild.clone();
     state.last_channel_id = channel.clone();
-    let _ = state.persist();
+    let _ = state.save();
 
     let stop = Arc::new(AtomicBool::new(false));
     let stop_sig = stop.clone();
@@ -537,8 +534,8 @@ async fn menu_streamer(client: &reqwest::Client, state: &mut AccountSessionState
 
     let mut watcher_task = None;
     if use_watcher && !state.watcher_token.is_empty() {
-        let ctx = RuntimeClientContext::initialize(client).await;
-        if let Ok((user, _)) = discord::fetch_user_profile_and_badges(client, &state.token, &ctx.encoded_properties).await {
+        let ctx = ClientIdentity::establish(client).await;
+        if let Ok((user, _)) = profile::fetch_profile_and_badges(client, &state.token, &ctx.properties_b64).await {
             let w_tok = state.watcher_token.clone();
             let w_stop = stop.clone();
             let w_lb = lb.clone();
@@ -547,7 +544,7 @@ async fn menu_streamer(client: &reqwest::Client, state: &mut AccountSessionState
             let w_chan = if channel.is_empty() { None } else { Some(channel.clone()) };
             let w_lg = Arc::new(move |m: String| w_lb.lock().unwrap().push_info("watcher", &m));
             watcher_task = Some(tokio::spawn(async move {
-                if let Err(e) = watcher::run_watcher(w_tok, user.id, w_guild, w_chan, w_stop, w_lg).await {
+                if let Err(e) = viewer::run_viewer(w_tok, user.id, w_guild, w_chan, w_stop, w_lg).await {
                     w_lb_err.lock().unwrap().push_err("watcher", &e.to_string());
                 }
             }));
@@ -556,7 +553,7 @@ async fn menu_streamer(client: &reqwest::Client, state: &mut AccountSessionState
 
     let lb_cb = lb.clone();
     let lg = Arc::new(move |m: String| lb_cb.lock().unwrap().push_info("stream", &m));
-    if let Err(e) = streamer::run_stream_session(state, guild, channel, mins, stop.clone(), lg).await {
+    if let Err(e) = golive::run_stream_session(state, guild, channel, mins, stop.clone(), lg).await {
         lb.lock().unwrap().push_err("stream", &e.to_string());
     }
     stop.store(true, Ordering::Relaxed);
@@ -567,12 +564,12 @@ async fn menu_streamer(client: &reqwest::Client, state: &mut AccountSessionState
     tui::pause(p, "go back");
 }
 
-async fn menu_watcher(state: &mut AccountSessionState, p: Palette) {
+async fn menu_watcher(state: &mut AccountRecord, p: Palette) {
     tui::draw_header(p, "Watcher (Alt Account + DAVE E2EE)");
     if state.watcher_token.is_empty() {
         let raw = tui::masked_input(p, "Alt Account Token");
-        state.watcher_token = discord::clean_token(&raw);
-        let _ = state.persist();
+        state.watcher_token = normalize_token(&raw);
+        let _ = state.save();
     } else {
         tui::info(p, "token", "using saved alt account token");
     }
@@ -591,7 +588,7 @@ async fn menu_watcher(state: &mut AccountSessionState, p: Palette) {
     let lb = Arc::new(Mutex::new(tui::LogBox::new(p, "Watcher (Alt + DAVE)", "Press Esc or q to stop and return", 10)));
     let lb_cb = lb.clone();
     let lg = Arc::new(move |m: String| lb_cb.lock().unwrap().push_info("watcher", &m));
-    if let Err(e) = watcher::run_watcher(
+    if let Err(e) = viewer::run_viewer(
         state.watcher_token.clone(),
         target,
         if guild.is_empty() { None } else { Some(guild) },
@@ -608,7 +605,7 @@ async fn menu_watcher(state: &mut AccountSessionState, p: Palette) {
     tui::pause(p, "go back");
 }
 
-async fn menu_hypesquad(client: &reqwest::Client, state: &AccountSessionState, p: Palette) {
+async fn menu_hypesquad(client: &reqwest::Client, state: &AccountRecord, p: Palette) {
     let pick = tui::arrow_menu(
         p,
         "HypeSquad Picker",
@@ -629,7 +626,7 @@ async fn menu_hypesquad(client: &reqwest::Client, state: &AccountSessionState, p
         _ => return,
     };
     tui::draw_header(p, "HypeSquad Picker");
-    match hypesquad::set_house(client, &state.token, house).await {
+    match houses::set_house(client, &state.token, house).await {
         Ok((st, _txt)) if st == 200 || st == 204 => {
             tui::ok(p, "hypesquad", &format!("updated (HTTP {st})"));
         }
@@ -639,10 +636,10 @@ async fn menu_hypesquad(client: &reqwest::Client, state: &AccountSessionState, p
     tui::pause(p, "go back");
 }
 
-async fn menu_profile(client: &reqwest::Client, state: &AccountSessionState, p: Palette) {
+async fn menu_profile(client: &reqwest::Client, state: &AccountRecord, p: Palette) {
     tui::draw_header(p, "Inspect Profile & Badges");
-    let ctx = RuntimeClientContext::initialize(client).await;
-    match discord::fetch_user_profile_and_badges(client, &state.token, &ctx.encoded_properties).await {
+    let ctx = ClientIdentity::establish(client).await;
+    match profile::fetch_profile_and_badges(client, &state.token, &ctx.properties_b64).await {
         Ok((user, badges)) => {
             let mut lines = vec![format!("{}Account:{} {} (@{}, ID: {})", fg_bold(p.primary), RESET, user.global_name, user.username, user.id)];
             if badges.is_empty() {
@@ -659,7 +656,7 @@ async fn menu_profile(client: &reqwest::Client, state: &AccountSessionState, p: 
     tui::pause(p, "go back");
 }
 
-async fn menu_credentials(client: &reqwest::Client, state: &mut AccountSessionState, p: Palette) {
+async fn menu_credentials(client: &reqwest::Client, state: &mut AccountRecord, p: Palette) {
     loop {
         let store = if secret_store::available() { "DPAPI / Keyring" } else { "Plaintext 0600" };
         match tui::arrow_menu(
@@ -680,21 +677,21 @@ async fn menu_credentials(client: &reqwest::Client, state: &mut AccountSessionSt
                 tui::draw_header(p, "Set Account Token");
                 let raw = tui::masked_input(p, "Discord Token");
                 if !raw.is_empty() {
-                    state.token = discord::clean_token(&raw);
+                    state.token = normalize_token(&raw);
                     state.fetched_at = 0;
-                    let _ = state.persist();
+                    let _ = state.save();
                     tui::ok(p, "token", "saved to encrypted session.json");
                 }
                 tui::pause(p, "go back");
             }
             Some(1) => {
                 tui::draw_header(p, "Fetch Base Cookie");
-                let c = discord::fetch_base_cookies(client).await;
+                let c = bootstrap_cookies(client).await;
                 if c.is_empty() {
                     tui::err(p, "cookie", "failed to fetch base cookie");
                 } else {
                     state.cookie = c;
-                    let _ = state.persist();
+                    let _ = state.save();
                     tui::ok(p, "cookie", "fetched and saved");
                 }
                 tui::pause(p, "go back");
@@ -703,8 +700,8 @@ async fn menu_credentials(client: &reqwest::Client, state: &mut AccountSessionSt
                 tui::draw_header(p, "Paste Cookie");
                 let raw = tui::prompt_line(p, "Cookie header");
                 if !raw.is_empty() {
-                    state.cookie = discord::extract_cookie_header(&raw);
-                    let _ = state.persist();
+                    state.cookie = cookie_from_paste(&raw);
+                    let _ = state.save();
                     tui::ok(p, "cookie", "saved");
                 }
                 tui::pause(p, "go back");
@@ -713,7 +710,7 @@ async fn menu_credentials(client: &reqwest::Client, state: &mut AccountSessionSt
                 tui::draw_header(p, "Executable Fingerprint");
                 let fp = tui::prompt_line(p, "Fingerprint");
                 state.fingerprint = fp;
-                let _ = state.persist();
+                let _ = state.save();
                 tui::ok(p, "fingerprint", "saved");
                 tui::pause(p, "go back");
             }
@@ -721,16 +718,16 @@ async fn menu_credentials(client: &reqwest::Client, state: &mut AccountSessionSt
                 tui::draw_header(p, "Watcher Alt Token");
                 let raw = tui::masked_input(p, "Alt Token");
                 if !raw.is_empty() {
-                    state.watcher_token = discord::clean_token(&raw);
-                    let _ = state.persist();
+                    state.watcher_token = normalize_token(&raw);
+                    let _ = state.save();
                     tui::ok(p, "watcher", "saved");
                 }
                 tui::pause(p, "go back");
             }
             Some(5) => {
                 tui::draw_header(p, "Verify Token");
-                let ctx = RuntimeClientContext::initialize(client).await;
-                match discord::request_analytics_credential(client, &state.token, &ctx.encoded_properties).await {
+                let ctx = ClientIdentity::establish(client).await;
+                match profile::fetch_analytics_token(client, &state.token, &ctx.properties_b64).await {
                     Ok((_, u)) => tui::ok(p, "verify", &format!("valid token for @{} ({})", u.username, u.id)),
                     Err(e) => tui::err(p, "verify", &e.to_string()),
                 }

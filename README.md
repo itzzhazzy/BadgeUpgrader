@@ -141,13 +141,17 @@ If you leave Guild ID and Channel ID blank (`auto`), BadgeUpgrader picks a voice
 | `crates/app/src/main.rs` | Interactive menus, first-run GitHub & Discord setup, `--run-gametime` CLI |
 | `crates/app/src/tui.rs` | 24-bit ANSI terminal renderer, centered boxes, `LogBox`, wide-char & ANSI wrapping |
 | `crates/app/src/themes.rs` | Theme palettes (`Purple`, `Pink`, `Gold`, `HypeSquad`, `Cyan`) |
-| `crates/core/src/discord.rs` | Discord REST client, runtime properties, detectable games catalog, `/science` batches |
-| `crates/core/src/gametime.rs` | Endpoint Game Time runner & daily scheduler (`schtasks` / `cron`) |
-| `crates/core/src/streamer.rs` | Go Live session manager, auto channel pick & tier calculations |
-| `crates/core/src/watcher.rs` | Alt-account voice/stream gateway & DAVE E2EE (`davey`) |
-| `crates/core/src/hypesquad.rs` | HypeSquad house join/leave API |
+| `crates/core/src/discord/identity.rs` | Client identity, properties header, cookie bootstrap, token/cookie paste cleanup |
+| `crates/core/src/discord/catalog.rs` | Detectable-games catalog download, cache & validation |
+| `crates/core/src/discord/reporter.rs` | Game-activity event builder, batched submission & retry policy |
+| `crates/core/src/discord/profile.rs` | Account lookup, badge list & analytics token refresh |
+| `crates/core/src/discord/ranks.rs` | Go Live rank table & progress calculation |
+| `crates/core/src/playtime.rs` | Endpoint Game Time runner & daily scheduler (`schtasks` / `cron`) |
+| `crates/core/src/golive.rs` | Go Live session manager & auto channel pick |
+| `crates/core/src/viewer.rs` | Alt-account voice/stream gateway & DAVE E2EE (`davey`) |
+| `crates/core/src/houses.rs` | HypeSquad house join/leave API |
 | `crates/core/src/github.rs` | GitHub OAuth Device Flow + star & follow verification |
-| `crates/core/src/session.rs` | Session persistence & progress tracking (`session.json`) |
+| `crates/core/src/account.rs` | Saved account & preferences (`session.json`) |
 | `crates/core/src/secret_store.rs` | Windows DPAPI / Linux keyring (`secret-tool`) secret encryption |
 | `GameTime/gametime_auto.json` | Endpoint run progress (created on first run) |
 | `GameTime/gametime_auto.lock` | Prevents overlapping Game Time runs |
@@ -160,12 +164,24 @@ If you leave Guild ID and Channel ID blank (`auto`), BadgeUpgrader picks a voice
 - `session.json` keeps Discord tokens, clearance cookie, analytics token, and GitHub token encrypted with Windows DPAPI (locked to your Windows user via `icacls`) or in the Linux desktop keyring (`secret-tool`). Never share or commit `session.json`.
 - The GitHub login requests no write scopes (public read-only check for star & follow). You can revoke it anytime under GitHub Settings > Applications.
 
+## Tests
+
+```sh
+cargo test --workspace
+```
+
+The suite covers catalog parsing and validation, rank thresholds, retry policy, batching and stop-on-rejection (against a local mock server), account persistence defaults, and the resume logic of the daily runner.
+
 ## Guides
 
 - [Windows Guide](docs/windows.md)
 - [Linux Guide](docs/linux.md)
 - [Go Live Streaming & Watcher](docs/streaming.md)
 - [Troubleshooting](docs/troubleshooting.md)
+
+## License
+
+BadgeUpgrader is released under the [MIT License](LICENSE). Third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Disclaimer
 
@@ -175,6 +191,6 @@ For educational purposes only. This tool uses a user token and sends generated t
 
 <div align="center">
 
-<sub>Made by <a href="https://github.com/itzzhazzy">itzzhazzy</a> · Built in Rust with <a href="https://github.com/discord/davey">davey</a> · Inspired by <a href="https://github.com/ItzMeShadow999/BadgeMaxxer">BadgeMaxxer</a></sub>
+<sub>Made by <a href="https://github.com/itzzhazzy">itzzhazzy</a>, <a href="https://github.com/junaidahmad1601">Junaid</a> · Built in Rust with <a href="https://github.com/discord/davey">davey</a></sub>
 
 </div>

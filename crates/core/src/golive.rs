@@ -1,5 +1,5 @@
-use crate::discord::{RuntimeClientContext, STREAM_TIERS, USER_AGENT_IDENTIFIER};
-use crate::session::{AccountSessionState, data_dir};
+use crate::account::{AccountRecord, data_dir};
+use crate::discord::identity::{ClientIdentity, USER_AGENT};
 use anyhow::{Result, anyhow};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct StreamerStats {
+pub struct GoLiveStats {
     pub hours: f64,
     pub sessions: u64,
 }
@@ -21,7 +21,7 @@ pub fn stats_path() -> PathBuf {
     data_dir().join("Streamer").join("streamer_stats.json")
 }
 
-impl StreamerStats {
+impl GoLiveStats {
     pub fn load() -> Self {
         std::fs::read_to_string(stats_path())
             .ok()
@@ -38,18 +38,6 @@ impl StreamerStats {
             let _ = std::fs::write(p, json);
         }
     }
-}
-
-pub fn tier_for_hours(hours: f64) -> (u8, &'static str, Option<(u8, &'static str, u64)>) {
-    let mut current = (0u8, "None");
-    let mut next = Some(STREAM_TIERS[0]);
-    for (idx, &(lvl, name, req)) in STREAM_TIERS.iter().enumerate() {
-        if hours >= req as f64 {
-            current = (lvl, name);
-            next = STREAM_TIERS.get(idx + 1).copied();
-        }
-    }
-    (current.0, current.1, next)
 }
 
 pub fn parse_voice_channel_ref(raw: &str) -> String {
@@ -74,7 +62,7 @@ pub async fn find_first_voice_channel(
     let guilds: Vec<Value> = client
         .get("https://discord.com/api/v9/users/@me/guilds")
         .header("authorization", token)
-        .header("user-agent", USER_AGENT_IDENTIFIER)
+        .header("user-agent", USER_AGENT)
         .header("x-super-properties", super_props_b64)
         .timeout(Duration::from_secs(10))
         .send()
@@ -92,7 +80,7 @@ pub async fn find_first_voice_channel(
         let Ok(resp) = client
             .get(format!("https://discord.com/api/v9/guilds/{gid}/channels"))
             .header("authorization", token)
-            .header("user-agent", USER_AGENT_IDENTIFIER)
+            .header("user-agent", USER_AGENT)
             .header("x-super-properties", super_props_b64)
             .timeout(Duration::from_secs(10))
             .send()
@@ -133,7 +121,7 @@ async fn post_stream_preview(
     match client
         .post(url)
         .header("authorization", token)
-        .header("user-agent", USER_AGENT_IDENTIFIER)
+        .header("user-agent", USER_AGENT)
         .header("x-super-properties", super_props_b64)
         .header("origin", "https://discord.com")
         .header("referer", "https://discord.com/channels/@me")
@@ -148,7 +136,7 @@ async fn post_stream_preview(
 }
 
 pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
-    state: &mut AccountSessionState,
+    state: &mut AccountRecord,
     mut guild_id: String,
     mut channel_id: String,
     duration_minutes: u64,
@@ -160,11 +148,11 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
     }
 
     let client = reqwest::Client::new();
-    let ctx = RuntimeClientContext::initialize(&client).await;
+    let ctx = ClientIdentity::establish(&client).await;
 
     if guild_id.is_empty() || channel_id.is_empty() {
         log("Auto-detecting a voice channel from your servers...".into());
-        match find_first_voice_channel(&client, &state.token, &ctx.encoded_properties).await {
+        match find_first_voice_channel(&client, &state.token, &ctx.properties_b64).await {
             Some((g, c, name)) => {
                 log(format!("Selected voice channel #{name} ({g}/{c})"));
                 guild_id = g;
@@ -191,7 +179,7 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
         }
 
         log(format!("Connecting Go Live gateway for {guild_id}/{channel_id}..."));
-        let (ws, _) = match crate::watcher::connect_unbounded_ws(crate::watcher::GATEWAY_URL).await {
+        let (ws, _) = match crate::viewer::connect_unbounded_ws(crate::viewer::GATEWAY_URL).await {
             Ok(pair) => pair,
             Err(e) => {
                 log(format!("Gateway connect failed: {e}; retrying in 5s"));
@@ -224,7 +212,7 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                     }
                 }
                 _ = preview_timer.tick(), if !active_stream_key.is_empty() => {
-                    let st = post_stream_preview(&client, &state.token, &ctx.encoded_properties, &active_stream_key).await;
+                    let st = post_stream_preview(&client, &state.token, &ctx.properties_b64, &active_stream_key).await;
                     if st == 204 || st == 200 {
                         log("Stream preview heartbeat sent".into());
                     }
@@ -276,8 +264,8 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                             "op": 2,
                             "d": {
                                 "token": state.token,
-                                "capabilities": crate::watcher::CAPABILITIES,
-                                "properties": ctx.raw_properties,
+                                "capabilities": crate::viewer::CAPABILITIES,
+                                "properties": ctx.properties,
                                 "presence": { "status": "online", "since": 0, "activities": [], "afk": false }
                             }
                         });
@@ -329,7 +317,7 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                                     let st_flag = stop.clone();
                                     let lg = log.clone();
                                     tokio::spawn(async move {
-                                        let _ = crate::watcher::connect_voice_ws(
+                                        let _ = crate::viewer::connect_voice_ws(
                                             "voice", &v_ep, &v_gid, &uid, &sid, &v_tok, group_id, Some(&cid), false, None, st_flag, lg,
                                         ).await;
                                     });
@@ -341,7 +329,7 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                                 if !sk.is_empty() {
                                     let unpause = json!({ "op": 22, "d": { "stream_key": sk, "paused": false } });
                                     let _ = write.send(Message::Text(unpause.to_string().into())).await;
-                                    let st = post_stream_preview(&client, &state.token, &ctx.encoded_properties, &sk).await;
+                                    let st = post_stream_preview(&client, &state.token, &ctx.properties_b64, &sk).await;
                                     if st == 204 || st == 200 {
                                         log("Stream preview image uploaded".into());
                                     }
@@ -364,7 +352,7 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
                                     let lg = log.clone();
                                     log("Connecting Go Live stream voice/DAVE transport...".into());
                                     tokio::spawn(async move {
-                                        let _ = crate::watcher::connect_voice_ws(
+                                        let _ = crate::viewer::connect_voice_ws(
                                             "stream", &s_ep, &rtc_id, &uid, &sid, &s_tok, group_id, Some(&cid), true, Some(STREAM_PREVIEW_JPG), st_flag, lg,
                                         ).await;
                                     });
@@ -399,14 +387,14 @@ pub async fn run_stream_session<F: Fn(String) + Send + Sync + 'static>(
     }
 
     let elapsed_hours = started.elapsed().as_secs_f64() / 3600.0;
-    let mut stats = StreamerStats::load();
+    let mut stats = GoLiveStats::load();
     stats.hours += elapsed_hours;
     stats.sessions += 1;
     stats.save();
 
     state.total_stream_hours_claimed += elapsed_hours;
     state.total_stream_sessions += 1;
-    let _ = state.persist();
+    let _ = state.save();
     log(format!("Stream ended ({elapsed_hours:.3}h recorded)"));
     Ok(())
 }

@@ -1,16 +1,21 @@
-use anyhow::{Context, Result};
+#[cfg(windows)]
+use anyhow::Context;
+use anyhow::Result;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+#[cfg(windows)]
+use std::sync::Mutex;
+use std::sync::OnceLock;
 
 pub const DPAPI_TAG: &str = "dpapi1:";
 pub const KEYRING_TAG: &str = "keyring:";
 const SERVICE: &str = "badgeupgrader";
 
 static SCOPE: OnceLock<String> = OnceLock::new();
+#[cfg(windows)]
 static RESTRICTED: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
 
 fn scope() -> &'static str {
